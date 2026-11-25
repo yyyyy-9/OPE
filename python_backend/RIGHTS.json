@@ -1,0 +1,32 @@
+{
+  "schema": "ope-rights-v1",
+  "own_license": {
+    "selected": "GPL-3.0-or-later",
+    "status": "EFFECTIVE",
+    "holder": "yyyyy-9",
+    "holder_url": "https://github.com/yyyyy-9",
+    "license_file": "LICENSE",
+    "notice_file": "COPYRIGHT",
+    "scope": "Project-owned code, documentation and synthetic examples"
+  },
+  "runtime_dependencies": [
+    {
+      "name": "NumPy",
+      "optional": false,
+      "bundled": false,
+      "notices": "Retained in the dependency's installed distribution"
+    },
+    {
+      "name": "SciPy",
+      "optional": false,
+      "bundled": false,
+      "notices": "Retained in the dependency's installed distribution"
+    },
+    {
+      "name": "PyTorch",
+      "optional": true,
+      "bundled": false,
+      "notices": "Retained in the dependency's installed distribution"
+    }
+  ]
+}

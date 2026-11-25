@@ -1,0 +1,171 @@
+{
+  "schema": "ope-v03",
+  "version": "0.9.1",
+  "scene": {
+    "schema": "ope-scene-v03",
+    "id": "fp_monitor",
+    "name": "FP 波监环纹示例",
+    "source": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "kind": "finite",
+      "shape": "circle",
+      "width_mm": 5,
+      "height_mm": 5,
+      "divergence_x_mrad": 0,
+      "divergence_y_mrad": 0,
+      "samples_x": 7,
+      "samples_y": 7,
+      "lambda_nm": 193.35,
+      "span_pm": 0,
+      "wavelength_count": 1,
+      "spectrum_fwhm_pm": 0.6
+    },
+    "settings": {
+      "max_events": 48,
+      "max_distance_mm": 1800,
+      "min_relative_weight": 0.000001,
+      "max_paths": 60000,
+      "fresnel_split": false,
+      "ambient_index": 1
+    },
+    "components": [
+      {
+        "id": "diffuser",
+        "name": "Gaussian 扩散片 σ=0.5°",
+        "type": "diffuser",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          30
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "circle",
+          "diameter_mm": 25.4,
+          "width_mm": 25.4,
+          "height_mm": 25.4,
+          "distribution": "gaussian",
+          "sigma_x_deg": 0.5,
+          "sigma_y_deg": 0.5,
+          "cone_half_angle_deg": 1,
+          "samples": 256,
+          "seed": 12345,
+          "transmittance": 1
+        }
+      },
+      {
+        "id": "fp",
+        "name": "FP d=0.934 mm / R=0.88",
+        "type": "fp",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          80
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "circle",
+          "diameter_mm": 25.4,
+          "width_mm": 25.4,
+          "height_mm": 25.4,
+          "gap_mm": 0.934,
+          "gap_index": 1.0003,
+          "reflectivity": 0.88,
+          "phase_rad": 0,
+          "transmission_factor": 1,
+          "trace_reflection": false
+        }
+      },
+      {
+        "id": "lens",
+        "name": "CaF₂ 示例镜（旧模型常数 n）",
+        "type": "lens",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          100
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "diameter_mm": 25.4,
+          "thickness_mm": 3,
+          "radius1_mm": 229.87777088820317,
+          "radius2_mm": 0,
+          "conic1": 0,
+          "conic2": 0,
+          "a4_1": 0,
+          "a6_1": 0,
+          "a8_1": 0,
+          "a10_1": 0,
+          "a4_2": 0,
+          "a6_2": 0,
+          "a8_2": 0,
+          "a10_2": 0,
+          "profile": "sphere",
+          "material": "custom",
+          "index": 1.5014785577840384,
+          "absorb_edge": true
+        }
+      },
+      {
+        "id": "detector",
+        "name": "FP 焦平面",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          559.4019694690628
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "width_mm": 25.6,
+          "height_mm": 25.6,
+          "pixels_x": 1024,
+          "pixels_y": 1024,
+          "absorb": true
+        }
+      }
+    ],
+    "analysis": {
+      "detector_id": "detector",
+      "scan_span_pm": 25,
+      "scan_samples": 401,
+      "scan_samples_x": 1,
+      "scan_samples_y": 1,
+      "instrument_fwhm_pm": 0
+    },
+    "metadata": {},
+    "display": {
+      "ray_colormap": "viridis"
+    }
+  }
+}

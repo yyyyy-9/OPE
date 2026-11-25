@@ -1,0 +1,69 @@
+{
+  "schema": "ope-rights-v1",
+  "own_license": {
+    "selected": "GPL-3.0-or-later",
+    "status": "EFFECTIVE",
+    "holder": "yyyyy-9",
+    "holder_url": "https://github.com/yyyyy-9",
+    "license_file": "LICENSE",
+    "notice_file": "COPYRIGHT",
+    "scope": "Project-owned code, documentation and synthetic examples"
+  },
+  "third_party": [
+    {
+      "name": "Three.js",
+      "version": "r161",
+      "license": "MIT",
+      "notice": {
+        "path": "vendor/THREE-LICENSE.txt",
+        "bytes": 1102,
+        "sha256": "f57eb9202058667d12aebd854fe8a86d6feaeab51078180df5615bfdbd5cff05"
+      },
+      "sources": "vendor/sources.json"
+    },
+    {
+      "name": "Vite build helpers",
+      "license": "MIT and retained bundled notices",
+      "notice": {
+        "path": "vendor/VITE-LICENSE.md",
+        "bytes": 98196,
+        "sha256": "a22152baa1aef74402443008e767e7c689a524c0909d19b0431d97f5ab066a13"
+      }
+    }
+  ],
+  "runtime_dependencies": [
+    {
+      "name": "NumPy",
+      "optional": false,
+      "bundled": false,
+      "notices": "Retained in the dependency's installed distribution"
+    },
+    {
+      "name": "SciPy",
+      "optional": false,
+      "bundled": false,
+      "notices": "Retained in the dependency's installed distribution"
+    },
+    {
+      "name": "PyTorch",
+      "optional": true,
+      "bundled": false,
+      "notices": "Retained in the dependency's installed distribution"
+    }
+  ],
+  "external_materials": [
+    {
+      "path": "docs/us6317448b1_fig10.png",
+      "figure": "US6317448B1 Fig.10, Sheet 10 of 14",
+      "sha256": "4bf2179494597509c0b9976d2c335e9ac125ac09d9cca8f22a104b147cff9fcc",
+      "bytes": 149328,
+      "source": "https://patents.google.com/patent/US6317448B1/en",
+      "source_pdf": "https://patentimages.storage.googleapis.com/72/4f/c1/7cab8b780b034d/US6317448.pdf",
+      "status": "REVIEWED_PUBLIC_PATENT_DRAWING",
+      "project_license_applies": false,
+      "use_basis": "Facsimile reproduction of the published patent drawing, with source identification",
+      "basis_url": "https://www.uspto.gov/terms-use-uspto-websites#editorial-guidance",
+      "notice_review": "No copyright notice found in the specification text or on the reproduced drawing sheet"
+    }
+  ]
+}

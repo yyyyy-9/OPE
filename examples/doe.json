@@ -1,0 +1,94 @@
+{
+  "schema": "ope-v03",
+  "version": "0.9.1",
+  "scene": {
+    "schema": "ope-scene-v03",
+    "id": "doe",
+    "name": "相位光栅 · 标量衍射",
+    "source": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "kind": "finite",
+      "shape": "rectangle",
+      "width_mm": 10,
+      "height_mm": 10,
+      "divergence_x_mrad": 0,
+      "divergence_y_mrad": 0,
+      "samples_x": 1,
+      "samples_y": 1,
+      "lambda_nm": 532,
+      "span_pm": 0,
+      "wavelength_count": 1,
+      "spectrum_fwhm_pm": 100
+    },
+    "settings": {
+      "max_events": 48,
+      "max_distance_mm": 2000,
+      "min_relative_weight": 0.000001,
+      "max_paths": 60000,
+      "fresnel_split": true,
+      "ambient_index": 1
+    },
+    "components": [],
+    "analysis": {
+      "detector_id": "",
+      "scan_span_pm": 10,
+      "scan_samples": 161,
+      "scan_samples_x": 9,
+      "scan_samples_y": 5,
+      "instrument_fwhm_pm": 1
+    },
+    "metadata": {},
+    "display": {
+      "ray_colormap": "viridis"
+    },
+    "wave": {
+      "schema": "ope-wave-v1",
+      "name": "正弦相位光栅 · 532 nm",
+      "lambda_nm": 532,
+      "index": 1,
+      "grid": {
+        "nx": 256,
+        "ny": 256,
+        "dx_mm": 0.0025,
+        "dy_mm": 0.0025
+      },
+      "source": {
+        "kind": "gaussian",
+        "waist_x_mm": 0.1,
+        "waist_y_mm": 0.1,
+        "tilt_x_mrad": 0,
+        "tilt_y_mrad": 0,
+        "power": 1,
+        "normalization": "unit_power"
+      },
+      "stages": [
+        {
+          "id": "phase",
+          "type": "grating",
+          "enabled": true,
+          "period_mm": 0.04,
+          "depth_rad": 1.2,
+          "axis": "x"
+        },
+        {
+          "id": "free",
+          "type": "propagate",
+          "enabled": true,
+          "method": "fraunhofer",
+          "z_mm": 1000,
+          "padding": 2,
+          "evanescent": "decay"
+        }
+      ]
+    }
+  }
+}

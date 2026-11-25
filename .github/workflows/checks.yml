@@ -1,0 +1,49 @@
+name: Source checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contracts-and-tests:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install Python optical core and CPU autograd dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy>=2.0,<3" "scipy>=1.14,<2"
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --no-deps ./python_backend
+      - name: Check TypeScript workbench types
+        run: npx --yes --package=typescript@5.9.3 tsc -p tsconfig.json --noEmit
+      - name: Check installed license materials
+        run: |
+          @'
+          from importlib.metadata import distribution
+          dist = distribution('ope-optics')
+          required = {'LICENSE', 'COPYRIGHT', 'RIGHTS.json', 'THIRD_PARTY_NOTICES.md'}
+          files = {f.name for f in dist.files if '.dist-info/licenses/' in f.as_posix()}
+          assert required <= files, required - files
+          assert dist.metadata['License-Expression'] == 'GPL-3.0-or-later'
+          '@ | python -
+      - name: Run analytical & protocol selfcheck
+        run: python -m ope_optics selfcheck --references --app-root .
+      - name: Run 12-task CLI simulation oracle suite
+        run: python -m ope_optics.agent_eval oracle
+      - name: Run synthetic regression test suite (zero skips allowed)
+        shell: pwsh
+        run: |
+          python -c "import sys, unittest; suite = unittest.defaultTestLoader.discover('python_backend/tests', pattern='test_*.py'); res = unittest.TextTestRunner(verbosity=2).run(suite); sys.exit(0 if (res.wasSuccessful() and len(res.skipped) == 0) else 1)"

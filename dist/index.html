@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Optical Path Explorer</title>
+  <script type="module" crossorigin src="/assets/index-OF8Yg11r.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-Czl5eKsO.css">
+</head>
+<body>
+<header class="app-header">
+<strong class="brand-mark">OPE</strong>
+<span class="app-name">Optical Path Explorer</span>
+<span class="toolbar-divider" aria-hidden="true"></span>
+<input id="model-name" aria-label="模型名称">
+<select id="model-select" aria-label="工程内模型" hidden>
+</select>
+<button id="clone-model" title="克隆当前光路为工程内的对比方案">＋ 方案</button>
+<button id="delete-model" title="删除当前子方案" hidden>删方案</button>
+<span id="dirty" title="未保存">
+</span>
+<span class="toolbar-divider" aria-hidden="true"></span>
+<select id="mode" aria-label="追迹模式">
+<option value="sequential">顺序追迹</option>
+<option value="nonsequential">非序列追迹</option>
+</select>
+<span class="toolbar-spacer">
+</span>
+<button id="new">新建</button>
+<button id="examples">示例</button>
+<button id="open">打开</button>
+<button id="save">保存</button>
+<button id="save-as">另存为</button>
+<span class="toolbar-divider" aria-hidden="true"></span>
+<button id="undo" title="Ctrl+Z">撤销</button>
+<button id="redo" title="Ctrl+Y">重做</button>
+<span class="toolbar-divider" aria-hidden="true"></span>
+<button id="runtime">Python</button>
+</header>
+<div id="error" class="error-banner" hidden>
+</div>
+<div id="draft-banner" class="draft-banner" hidden>
+<span>发现未保存的编辑草稿</span>
+<button id="restore-draft">恢复草稿</button>
+<button id="last-valid">恢复最后有效模型</button>
+<button id="dismiss-draft">暂不恢复</button>
+</div>
+<main id="workspace">
+ <aside id="system-panel" class="panel system-panel">
+<nav class="panel-tabs">
+<button data-settings="system" class="selected">系统设置</button>
+<button data-settings="surface">所选面</button>
+</nav>
+<div id="settings-body" class="settings-scroll">
+</div>
+<div class="tree-heading">
+<button id="toggle-tree" aria-expanded="false">表面导航 ▸</button>
+<button id="add-element">＋ 器件</button>
+</div>
+<div id="element-tree" class="element-tree" hidden>
+</div>
+<div class="resize-handle vertical" data-resize="left" title="拖动调整左栏宽度">
+</div>
+</aside>
+ <section id="layout-panel" class="panel layout-panel">
+<div class="panel-toolbar">
+<strong>布局</strong>
+<div class="segmented">
+<button id="view-2d" class="selected">2D</button>
+<button id="view-3d">3D</button>
+</div>
+<select id="projection-plane" aria-label="投影平面">
+<option value="YZ">Y–Z</option>
+<option value="XZ">X–Z</option>
+<option value="XY">X–Y</option>
+</select>
+<span class="toolbar-divider" aria-hidden="true"></span>
+<button id="fit">全局</button>
+<button id="fit-selected">所选面</button>
+<span class="toolbar-spacer">
+</span>
+<button id="trace" class="primary" title="计算当前光路的实际传播路径及接收结果">追迹</button>
+<button id="export-layout">导出图</button>
+</div>
+<div class="layout-options">
+<select id="ray-color-by" aria-label="光线配色">
+<option value="field">按视场</option>
+<option value="wavelength">按波长</option>
+</select>
+<select id="ray-colormap" aria-label="色条">
+<option value="turbo">Turbo</option>
+<option value="viridis">Viridis</option>
+<option value="plasma">Plasma</option>
+</select>
+<label>
+<input id="show-lost" type="checkbox">显示未接收路径</label>
+<select id="label-mode" aria-label="面标签显示" title="控制二维与三维视图中的表面标签显示">
+<option value="all">全部标签</option>
+<option value="active">选中/悬停标签</option>
+<option value="none">隐藏标签</option>
+</select>
+<span id="layout-summary">
+</span>
+</div>
+<div class="layout-stage">
+<div id="layout-2d" class="layout-host">
+</div>
+<div id="layout-3d" class="layout-host" hidden>
+</div>
+<div id="layout-legend" class="layout-legend">
+</div>
+<div id="scale-bar" class="scale-bar" hidden>
+</div>
+<span id="geometry-state" class="geometry-state" role="status" hidden></span>
+<div id="pick-list" class="pick-list" hidden>
+</div>
+</div>
+<div class="layout-footer">
+<span id="selection-label">选择一个表面</span>
+<span id="cursor-coords" class="cursor-coords"></span>
+<span id="interaction-hint"></span>
+</div>
+</section>
+ <section id="analysis-panel" class="panel analysis-panel">
+<div class="panel-toolbar">
+<strong>分析</strong>
+<select id="analysis-kind" aria-label="分析类型">
+</select>
+<span class="toolbar-spacer">
+</span>
+<button id="export-analysis">图片</button>
+<button id="copy-analysis">复制</button>
+</div>
+<div class="analysis-controls">
+<select id="analysis-field" aria-label="结果视场">
+</select>
+<select id="detector" aria-label="接收面" hidden>
+</select>
+<select id="mtf-model" aria-label="MTF模型">
+<option value="diffraction">瞳场衍射 MTF</option>
+<option value="geometric">几何 MTF</option>
+</select>
+<button id="analysis-settings-toggle">采样 / 参考</button>
+</div>
+<details class="analysis-settings" id="analysis-settings">
+<summary>分析设置</summary>
+<div id="analysis-options">
+</div>
+</details>
+<div id="analysis-content" class="analysis-content">
+<p class="empty">载入模型后点击计算。</p>
+</div>
+<div class="analysis-actions">
+<button id="calculate" class="primary">计算</button>
+<button id="cancel" disabled>取消</button>
+<button id="export-result">结果 JSON</button>
+<button id="export-csv">CSV</button>
+</div>
+<div class="resize-handle vertical" data-resize="right" title="拖动调整分析栏宽度">
+</div>
+</section>
+ <section id="dock" class="panel dock">
+<div class="resize-handle horizontal" data-resize="dock" title="拖动调整处方区高度">
+</div>
+<div class="panel-toolbar">
+<div class="panel-tabs">
+<button data-dock="prescription" class="selected">器件 / 处方</button>
+<button data-dock="console">控制台</button>
+<button data-dock="document">模型 JSON</button>
+</div>
+<span id="surface-context" class="muted">
+</span>
+<span class="toolbar-spacer">
+</span>
+<label>
+<input id="coordinate-view" type="checkbox">位置 / 姿态</label>
+<button id="coefficient-columns">专用参数</button>
+<button id="littrow-align" title="按当前主入射方向计算反射光栅 Littrow 自准直姿态" hidden>Littrow</button>
+<button id="materials">材料库</button>
+<span class="toolbar-divider" aria-hidden="true"></span>
+<button id="add-surface">＋ 表面</button>
+<button id="duplicate-element" title="复制所选器件">复制</button>
+<button id="move-up" title="改变处方顺序，保留空间坐标">↑</button>
+<button id="move-down" title="改变处方顺序，保留空间坐标">↓</button>
+<button id="delete-element" class="danger">删除</button>
+</div>
+<div id="prescription-pane" class="dock-pane">
+<div id="prescription-table" class="table-scroll">
+</div>
+</div>
+<div id="console-pane" class="dock-pane" hidden>
+<div id="console-output" class="console-output" role="log">
+</div>
+</div>
+<div id="document-pane" class="dock-pane" hidden>
+<textarea id="model-json" aria-label="完整物理模型 JSON" spellcheck="false">
+</textarea>
+<button id="apply-json">应用 JSON</button>
+</div>
+<form id="command-form" class="command-bar">
+<label for="command">›</label>
+<input id="command" autocomplete="off" spellcheck="false" placeholder="select front · set R=75 A4=1e-8 · trace · analysis mtf · help" aria-label="命令">
+<button type="submit">执行</button>
+</form>
+</section>
+</main>
+<footer class="status-bar">
+<span id="status">连接本机计算核心…</span>
+<span class="toolbar-spacer">
+</span>
+<span>mm · nm · deg · float64 / CPU</span>
+<span id="runtime-status">
+</span>
+</footer>
+<input type="file" id="open-file" accept=".json" hidden>
+<dialog id="examples-dialog">
+<h2>载入示例</h2>
+<p class="muted">选择示例载入当前工作区。有未保存修改时，可先保存再切换。</p>
+<div id="example-list" class="example-list">
+</div>
+<button data-close="examples-dialog">关闭</button>
+</dialog>
+<dialog id="add-dialog">
+<h2>增加器件 / 表面</h2>
+<div id="add-list" class="example-list">
+</div>
+<button data-close="add-dialog">关闭</button>
+</dialog>
+<dialog id="runtime-dialog">
+<h2>本机 Python 运行环境</h2>
+<pre id="runtime-details">
+</pre>
+<p>选择含 NumPy / SciPy 的解释器；可微相位优化还需要 PyTorch CPU。启动器会记住选择。</p>
+<button id="runtime-select">选择 Python…</button>
+<button id="runtime-refresh">刷新状态</button>
+<button data-close="runtime-dialog">关闭</button>
+</dialog>
+<dialog id="save-dialog">
+<h2>另存为</h2>
+<label>文件名<input id="save-filename" value="optical-project.json">
+</label>
+<p>不支持原生文件选择器时将下载文件。确认下载完成后再标记已保存。</p>
+<button id="save-download">下载 JSON</button>
+<button id="save-confirm" hidden>已确认保存</button>
+<button data-close="save-dialog">关闭</button>
+</dialog>
+<dialog id="replace-dialog">
+<h2>当前光路有未保存修改</h2>
+<p>载入另一份光路前，是否保存当前工程？</p>
+<form method="dialog" class="button-row">
+<button value="save">保存后继续</button>
+<button value="discard">不保存，继续</button>
+<button value="cancel" autofocus>返回编辑</button>
+</form>
+</dialog>
+<dialog id="materials-dialog">
+<h2>共享材料库</h2>
+<p class="muted">在这里定义材料，在处方表引用。相同材料不因镜片或表面数量而复制。</p>
+<div id="material-library">
+</div>
+<button data-close="materials-dialog">关闭</button>
+</dialog>
+<script src="/execution-protocol.js">
+</script>
+<script src="/compat.js">
+</script>
+<script src="/color-map.js">
+</script>
+<script src="/vendor/three-r161.js">
+</script>
+<script src="/vendor/controls-r161.js">
+</script>
+</body>
+</html>

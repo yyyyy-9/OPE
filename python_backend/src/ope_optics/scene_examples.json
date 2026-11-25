@@ -1,0 +1,1495 @@
+{
+  "asphere": {
+    "schema": "ope-scene-v03",
+    "id": "asphere",
+    "name": "偶次非球面 · 多波长",
+    "source": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "kind": "finite",
+      "shape": "rectangle",
+      "width_mm": 10,
+      "height_mm": 10,
+      "divergence_x_mrad": 0,
+      "divergence_y_mrad": 0,
+      "samples_x": 13,
+      "samples_y": 9,
+      "lambda_nm": 550,
+      "span_pm": 50000,
+      "wavelength_count": 3,
+      "spectrum_fwhm_pm": 100000
+    },
+    "settings": {
+      "max_events": 48,
+      "max_distance_mm": 2000,
+      "min_relative_weight": 1e-06,
+      "max_paths": 60000,
+      "fresnel_split": true,
+      "ambient_index": 1
+    },
+    "components": [
+      {
+        "id": "stop",
+        "name": "光阑 / 狭缝",
+        "type": "stop",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          45
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "circle",
+          "width_mm": 40,
+          "height_mm": 40,
+          "opening_mm": 6,
+          "opening_width_mm": 5,
+          "opening_height_mm": 15,
+          "inner_mm": 3
+        }
+      },
+      {
+        "id": "lens",
+        "name": "偶次非球面透镜",
+        "type": "lens",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          100
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "diameter_mm": 25,
+          "thickness_mm": 5,
+          "radius1_mm": 75,
+          "radius2_mm": -75,
+          "conic1": 0,
+          "conic2": 0,
+          "a4_1": -5e-06,
+          "a6_1": 1e-09,
+          "a8_1": 0,
+          "a10_1": 0,
+          "a4_2": 1e-06,
+          "a6_2": 0,
+          "a8_2": 0,
+          "a10_2": 0,
+          "profile": "sphere",
+          "material": "bk7",
+          "index": 1.5,
+          "absorb_edge": true
+        }
+      },
+      {
+        "id": "detector",
+        "name": "探测器",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          180
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "width_mm": 25,
+          "height_mm": 25,
+          "pixels_x": 1024,
+          "pixels_y": 1024,
+          "absorb": true
+        }
+      }
+    ],
+    "analysis": {
+      "detector_id": "detector",
+      "scan_span_pm": 10,
+      "scan_samples": 161,
+      "scan_samples_x": 9,
+      "scan_samples_y": 5,
+      "instrument_fwhm_pm": 1
+    },
+    "metadata": {},
+    "display": {
+      "ray_colormap": "viridis"
+    }
+  },
+  "doe": {
+    "schema": "ope-scene-v03",
+    "id": "doe",
+    "name": "相位光栅 · 标量衍射",
+    "source": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "kind": "finite",
+      "shape": "rectangle",
+      "width_mm": 10,
+      "height_mm": 10,
+      "divergence_x_mrad": 0,
+      "divergence_y_mrad": 0,
+      "samples_x": 1,
+      "samples_y": 1,
+      "lambda_nm": 532,
+      "span_pm": 0,
+      "wavelength_count": 1,
+      "spectrum_fwhm_pm": 100
+    },
+    "settings": {
+      "max_events": 48,
+      "max_distance_mm": 2000,
+      "min_relative_weight": 1e-06,
+      "max_paths": 60000,
+      "fresnel_split": true,
+      "ambient_index": 1
+    },
+    "components": [],
+    "analysis": {
+      "detector_id": "",
+      "scan_span_pm": 10,
+      "scan_samples": 161,
+      "scan_samples_x": 9,
+      "scan_samples_y": 5,
+      "instrument_fwhm_pm": 1
+    },
+    "metadata": {},
+    "display": {
+      "ray_colormap": "viridis"
+    },
+    "wave": {
+      "schema": "ope-wave-v1",
+      "name": "正弦相位光栅 · 532 nm",
+      "lambda_nm": 532,
+      "index": 1,
+      "grid": {
+        "nx": 256,
+        "ny": 256,
+        "dx_mm": 0.0025,
+        "dy_mm": 0.0025
+      },
+      "source": {
+        "kind": "gaussian",
+        "waist_x_mm": 0.1,
+        "waist_y_mm": 0.1,
+        "tilt_x_mrad": 0,
+        "tilt_y_mrad": 0,
+        "power": 1,
+        "normalization": "unit_power"
+      },
+      "stages": [
+        {
+          "id": "phase",
+          "type": "grating",
+          "enabled": true,
+          "period_mm": 0.04,
+          "depth_rad": 1.2,
+          "axis": "x"
+        },
+        {
+          "id": "free",
+          "type": "propagate",
+          "enabled": true,
+          "method": "fraunhofer",
+          "z_mm": 1000,
+          "padding": 2,
+          "evanescent": "decay"
+        }
+      ]
+    }
+  },
+  "fp_line": {
+    "schema": "ope-scene-v03",
+    "id": "fp_line",
+    "name": "FP 波监线阵示例",
+    "source": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "kind": "finite",
+      "shape": "circle",
+      "width_mm": 5,
+      "height_mm": 5,
+      "divergence_x_mrad": 0,
+      "divergence_y_mrad": 0,
+      "samples_x": 7,
+      "samples_y": 7,
+      "lambda_nm": 193.35,
+      "span_pm": 0,
+      "wavelength_count": 1,
+      "spectrum_fwhm_pm": 0.6
+    },
+    "settings": {
+      "max_events": 48,
+      "max_distance_mm": 1800,
+      "min_relative_weight": 1e-06,
+      "max_paths": 60000,
+      "fresnel_split": false,
+      "ambient_index": 1
+    },
+    "components": [
+      {
+        "id": "diffuser",
+        "name": "Gaussian 扩散片 σ=0.5°",
+        "type": "diffuser",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          30
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "circle",
+          "diameter_mm": 25.4,
+          "width_mm": 25.4,
+          "height_mm": 25.4,
+          "distribution": "gaussian",
+          "sigma_x_deg": 0.5,
+          "sigma_y_deg": 0.5,
+          "cone_half_angle_deg": 1,
+          "samples": 256,
+          "seed": 12345,
+          "transmittance": 1
+        }
+      },
+      {
+        "id": "fp",
+        "name": "FP d=0.934 mm / R=0.88",
+        "type": "fp",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          80
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "circle",
+          "diameter_mm": 25.4,
+          "width_mm": 25.4,
+          "height_mm": 25.4,
+          "gap_mm": 0.934,
+          "gap_index": 1.0003,
+          "reflectivity": 0.88,
+          "phase_rad": 0,
+          "transmission_factor": 1,
+          "trace_reflection": false
+        }
+      },
+      {
+        "id": "lens",
+        "name": "CaF₂ 示例镜（旧模型常数 n）",
+        "type": "lens",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          100
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "diameter_mm": 25.4,
+          "thickness_mm": 3,
+          "radius1_mm": 229.87777088820317,
+          "radius2_mm": 0,
+          "conic1": 0,
+          "conic2": 0,
+          "a4_1": 0,
+          "a6_1": 0,
+          "a8_1": 0,
+          "a10_1": 0,
+          "a4_2": 0,
+          "a6_2": 0,
+          "a8_2": 0,
+          "a10_2": 0,
+          "profile": "sphere",
+          "material": "custom",
+          "index": 1.5014785577840384,
+          "absorb_edge": true
+        }
+      },
+      {
+        "id": "detector",
+        "name": "FP 线阵 CCD",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          559.4019694690628
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "width_mm": 25.6,
+          "height_mm": 0.5,
+          "pixels_x": 1024,
+          "pixels_y": 1,
+          "absorb": true
+        }
+      }
+    ],
+    "analysis": {
+      "detector_id": "detector",
+      "scan_span_pm": 25,
+      "scan_samples": 401,
+      "scan_samples_x": 1,
+      "scan_samples_y": 1,
+      "instrument_fwhm_pm": 0
+    },
+    "metadata": {},
+    "display": {
+      "ray_colormap": "viridis"
+    }
+  },
+  "fp_monitor": {
+    "schema": "ope-scene-v03",
+    "id": "fp_monitor",
+    "name": "FP 波监环纹示例",
+    "source": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "kind": "finite",
+      "shape": "circle",
+      "width_mm": 5,
+      "height_mm": 5,
+      "divergence_x_mrad": 0,
+      "divergence_y_mrad": 0,
+      "samples_x": 7,
+      "samples_y": 7,
+      "lambda_nm": 193.35,
+      "span_pm": 0,
+      "wavelength_count": 1,
+      "spectrum_fwhm_pm": 0.6
+    },
+    "settings": {
+      "max_events": 48,
+      "max_distance_mm": 1800,
+      "min_relative_weight": 1e-06,
+      "max_paths": 60000,
+      "fresnel_split": false,
+      "ambient_index": 1
+    },
+    "components": [
+      {
+        "id": "diffuser",
+        "name": "Gaussian 扩散片 σ=0.5°",
+        "type": "diffuser",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          30
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "circle",
+          "diameter_mm": 25.4,
+          "width_mm": 25.4,
+          "height_mm": 25.4,
+          "distribution": "gaussian",
+          "sigma_x_deg": 0.5,
+          "sigma_y_deg": 0.5,
+          "cone_half_angle_deg": 1,
+          "samples": 256,
+          "seed": 12345,
+          "transmittance": 1
+        }
+      },
+      {
+        "id": "fp",
+        "name": "FP d=0.934 mm / R=0.88",
+        "type": "fp",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          80
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "circle",
+          "diameter_mm": 25.4,
+          "width_mm": 25.4,
+          "height_mm": 25.4,
+          "gap_mm": 0.934,
+          "gap_index": 1.0003,
+          "reflectivity": 0.88,
+          "phase_rad": 0,
+          "transmission_factor": 1,
+          "trace_reflection": false
+        }
+      },
+      {
+        "id": "lens",
+        "name": "CaF₂ 示例镜（旧模型常数 n）",
+        "type": "lens",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          100
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "diameter_mm": 25.4,
+          "thickness_mm": 3,
+          "radius1_mm": 229.87777088820317,
+          "radius2_mm": 0,
+          "conic1": 0,
+          "conic2": 0,
+          "a4_1": 0,
+          "a6_1": 0,
+          "a8_1": 0,
+          "a10_1": 0,
+          "a4_2": 0,
+          "a6_2": 0,
+          "a8_2": 0,
+          "a10_2": 0,
+          "profile": "sphere",
+          "material": "custom",
+          "index": 1.5014785577840384,
+          "absorb_edge": true
+        }
+      },
+      {
+        "id": "detector",
+        "name": "FP 焦平面",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          559.4019694690628
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "width_mm": 25.6,
+          "height_mm": 25.6,
+          "pixels_x": 1024,
+          "pixels_y": 1024,
+          "absorb": true
+        }
+      }
+    ],
+    "analysis": {
+      "detector_id": "detector",
+      "scan_span_pm": 25,
+      "scan_samples": 401,
+      "scan_samples_x": 1,
+      "scan_samples_y": 1,
+      "instrument_fwhm_pm": 0
+    },
+    "metadata": {},
+    "display": {
+      "ray_colormap": "viridis"
+    }
+  },
+  "prism": {
+    "schema": "ope-scene-v03",
+    "id": "prism",
+    "name": "棱镜色散",
+    "source": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "kind": "finite",
+      "shape": "rectangle",
+      "width_mm": 4,
+      "height_mm": 4,
+      "divergence_x_mrad": 0,
+      "divergence_y_mrad": 0,
+      "samples_x": 13,
+      "samples_y": 9,
+      "lambda_nm": 550,
+      "span_pm": 100000,
+      "wavelength_count": 5,
+      "spectrum_fwhm_pm": 200000
+    },
+    "settings": {
+      "max_events": 48,
+      "max_distance_mm": 2000,
+      "min_relative_weight": 1e-06,
+      "max_paths": 60000,
+      "fresnel_split": true,
+      "ambient_index": 1
+    },
+    "components": [
+      {
+        "id": "prism",
+        "name": "三棱镜",
+        "type": "prism",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          100
+        ],
+        "rotation": [
+          0,
+          30,
+          0
+        ],
+        "params": {
+          "width_mm": 30,
+          "height_mm": 25,
+          "apex_deg": 60,
+          "material": "silica",
+          "index": 1.5
+        }
+      },
+      {
+        "id": "detector",
+        "name": "探测器",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          80,
+          0,
+          220
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "width_mm": 200,
+          "height_mm": 80,
+          "pixels_x": 1024,
+          "pixels_y": 1024,
+          "absorb": true
+        }
+      }
+    ],
+    "analysis": {
+      "detector_id": "detector",
+      "scan_span_pm": 10,
+      "scan_samples": 161,
+      "scan_samples_x": 9,
+      "scan_samples_y": 5,
+      "instrument_fwhm_pm": 1
+    },
+    "metadata": {},
+    "display": {
+      "ray_colormap": "viridis"
+    }
+  },
+  "ray_wave": {
+    "schema": "ope-scene-v03",
+    "id": "ray_wave",
+    "name": "光阑与实体透镜 → 相位面 → 衍射",
+    "source": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "kind": "finite",
+      "shape": "rectangle",
+      "width_mm": 0.9,
+      "height_mm": 0.9,
+      "divergence_x_mrad": 0,
+      "divergence_y_mrad": 0,
+      "samples_x": 17,
+      "samples_y": 17,
+      "lambda_nm": 532,
+      "span_pm": 0,
+      "wavelength_count": 1,
+      "spectrum_fwhm_pm": 100
+    },
+    "settings": {
+      "max_events": 48,
+      "max_distance_mm": 80,
+      "min_relative_weight": 1e-06,
+      "max_paths": 60000,
+      "fresnel_split": false,
+      "ambient_index": 1
+    },
+    "components": [
+      {
+        "id": "stop",
+        "name": "入口圆孔",
+        "type": "stop",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          2
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "circle",
+          "width_mm": 3,
+          "height_mm": 3,
+          "opening_mm": 0.65,
+          "opening_width_mm": 5,
+          "opening_height_mm": 15,
+          "inner_mm": 3
+        }
+      },
+      {
+        "id": "lens",
+        "name": "实体双凸透镜",
+        "type": "lens",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "diameter_mm": 3,
+          "thickness_mm": 2,
+          "radius1_mm": 50,
+          "radius2_mm": -50,
+          "conic1": 0,
+          "conic2": 0,
+          "a4_1": 0,
+          "a6_1": 0,
+          "a8_1": 0,
+          "a10_1": 0,
+          "a4_2": 0,
+          "a6_2": 0,
+          "a8_2": 0,
+          "a10_2": 0,
+          "profile": "sphere",
+          "material": "custom",
+          "index": 1.5,
+          "absorb_edge": true
+        }
+      },
+      {
+        "id": "pupil",
+        "name": "相位面入口 / 几何终点",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          7.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "width_mm": 1.28,
+          "height_mm": 1.28,
+          "pixels_x": 128,
+          "pixels_y": 128,
+          "absorb": true
+        }
+      }
+    ],
+    "analysis": {
+      "detector_id": "pupil",
+      "scan_span_pm": 10,
+      "scan_samples": 161,
+      "scan_samples_x": 9,
+      "scan_samples_y": 5,
+      "instrument_fwhm_pm": 1
+    },
+    "metadata": {},
+    "display": {
+      "ray_colormap": "viridis"
+    },
+    "wave": {
+      "schema": "ope-wave-v1",
+      "name": "单向相干瞳面连接",
+      "lambda_nm": 532,
+      "index": 1,
+      "grid": {
+        "nx": 128,
+        "ny": 128,
+        "dx_mm": 0.01,
+        "dy_mm": 0.01
+      },
+      "source": {
+        "kind": "gaussian",
+        "waist_x_mm": 0.2,
+        "waist_y_mm": 0.2,
+        "tilt_x_mrad": 0,
+        "tilt_y_mrad": 0,
+        "power": 1,
+        "normalization": "unit_power"
+      },
+      "stages": [
+        {
+          "id": "phase",
+          "type": "grating",
+          "enabled": true,
+          "period_mm": 0.16,
+          "depth_rad": 1.2,
+          "axis": "x"
+        },
+        {
+          "id": "focus",
+          "type": "propagate",
+          "enabled": true,
+          "method": "blas",
+          "z_mm": 49,
+          "padding": 2,
+          "evanescent": "decay"
+        }
+      ],
+      "handoff": {
+        "mode": "geometric_pupil",
+        "target_id": "pupil",
+        "seed_samples": 17
+      }
+    }
+  },
+  "singlet": {
+    "schema": "ope-scene-v03",
+    "id": "singlet",
+    "name": "透镜与光阑",
+    "source": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "kind": "finite",
+      "shape": "rectangle",
+      "width_mm": 10,
+      "height_mm": 10,
+      "divergence_x_mrad": 0,
+      "divergence_y_mrad": 0,
+      "samples_x": 13,
+      "samples_y": 9,
+      "lambda_nm": 550,
+      "span_pm": 0,
+      "wavelength_count": 1,
+      "spectrum_fwhm_pm": 100
+    },
+    "settings": {
+      "max_events": 48,
+      "max_distance_mm": 2000,
+      "min_relative_weight": 1e-06,
+      "max_paths": 60000,
+      "fresnel_split": true,
+      "ambient_index": 1
+    },
+    "components": [
+      {
+        "id": "stop",
+        "name": "光阑 / 狭缝",
+        "type": "stop",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          45
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "circle",
+          "width_mm": 40,
+          "height_mm": 40,
+          "opening_mm": 6,
+          "opening_width_mm": 5,
+          "opening_height_mm": 15,
+          "inner_mm": 3
+        }
+      },
+      {
+        "id": "lens",
+        "name": "实体透镜",
+        "type": "lens",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          100
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "diameter_mm": 25,
+          "thickness_mm": 5,
+          "radius1_mm": 75,
+          "radius2_mm": -75,
+          "conic1": 0,
+          "conic2": 0,
+          "a4_1": 0,
+          "a6_1": 0,
+          "a8_1": 0,
+          "a10_1": 0,
+          "a4_2": 0,
+          "a6_2": 0,
+          "a8_2": 0,
+          "a10_2": 0,
+          "profile": "sphere",
+          "material": "bk7",
+          "index": 1.5,
+          "absorb_edge": true
+        }
+      },
+      {
+        "id": "detector",
+        "name": "探测器",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          180
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "width_mm": 25,
+          "height_mm": 25,
+          "pixels_x": 1024,
+          "pixels_y": 1024,
+          "absorb": true
+        }
+      }
+    ],
+    "analysis": {
+      "detector_id": "detector",
+      "scan_span_pm": 10,
+      "scan_samples": 161,
+      "scan_samples_x": 9,
+      "scan_samples_y": 5,
+      "instrument_fwhm_pm": 1
+    },
+    "metadata": {},
+    "display": {
+      "ray_colormap": "viridis"
+    }
+  },
+  "wavemeter": {
+    "schema": "ope-scene-v03",
+    "id": "wavemeter",
+    "name": "193 nm 波长监控 · US6317448B1",
+    "source": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "kind": "finite",
+      "shape": "rectangle",
+      "width_mm": 5,
+      "height_mm": 3,
+      "divergence_x_mrad": 0,
+      "divergence_y_mrad": 0,
+      "samples_x": 81,
+      "samples_y": 17,
+      "lambda_nm": 193.35,
+      "span_pm": 0,
+      "wavelength_count": 1,
+      "spectrum_fwhm_pm": 0.6
+    },
+    "settings": {
+      "max_events": 36,
+      "max_distance_mm": 2600,
+      "min_relative_weight": 1e-06,
+      "max_paths": 120000,
+      "fresnel_split": false,
+      "ambient_index": 1.0003
+    },
+    "components": [
+      {
+        "id": "sample170",
+        "name": "170 · 4.5% 取样",
+        "type": "splitter",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          30
+        ],
+        "rotation": [
+          0,
+          44.99999999999999,
+          0
+        ],
+        "params": {
+          "width_mm": 20,
+          "height_mm": 12,
+          "reflectance": 0.045,
+          "transmittance": 0.955
+        }
+      },
+      {
+        "id": "output",
+        "name": "主输出端口",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          65
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "width_mm": 12,
+          "height_mm": 8,
+          "pixels_x": 1,
+          "pixels_y": 1,
+          "absorb": true
+        }
+      },
+      {
+        "id": "energy171",
+        "name": "171 · 4% 能量取样",
+        "type": "splitter",
+        "enabled": true,
+        "position": [
+          -30,
+          0,
+          30
+        ],
+        "rotation": [
+          -180,
+          44.99999999999999,
+          0
+        ],
+        "params": {
+          "width_mm": 20,
+          "height_mm": 12,
+          "reflectance": 0.04,
+          "transmittance": 0.96
+        }
+      },
+      {
+        "id": "energy172",
+        "name": "172 · 能量端口",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          -30,
+          0,
+          65
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "width_mm": 12,
+          "height_mm": 8,
+          "pixels_x": 1,
+          "pixels_y": 1,
+          "absorb": true
+        }
+      },
+      {
+        "id": "coarse173",
+        "name": "173 · 4% 粗测",
+        "type": "splitter",
+        "enabled": true,
+        "position": [
+          -70,
+          0,
+          30
+        ],
+        "rotation": [
+          -180,
+          44.99999999999999,
+          0
+        ],
+        "params": {
+          "width_mm": 20,
+          "height_mm": 12,
+          "reflectance": 0.04,
+          "transmittance": 0.96
+        }
+      },
+      {
+        "id": "fine182",
+        "name": "182 · 95% 精测",
+        "type": "splitter",
+        "enabled": true,
+        "position": [
+          -110,
+          0,
+          30
+        ],
+        "rotation": [
+          -180,
+          44.99999999999999,
+          0
+        ],
+        "params": {
+          "width_mm": 20,
+          "height_mm": 12,
+          "reflectance": 0.95,
+          "transmittance": 0.050000000000000044
+        }
+      },
+      {
+        "id": "reference_port",
+        "name": "AWR 预留端口（无吸收模型）",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          -145,
+          0,
+          30
+        ],
+        "rotation": [
+          0,
+          -90,
+          0
+        ],
+        "params": {
+          "width_mm": 12,
+          "height_mm": 8,
+          "pixels_x": 1,
+          "pixels_y": 1,
+          "absorb": true
+        }
+      },
+      {
+        "id": "slit177",
+        "name": "177 · 狭缝（补充尺寸）",
+        "type": "stop",
+        "enabled": true,
+        "position": [
+          -70,
+          0,
+          60
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "rectangle",
+          "width_mm": 16,
+          "height_mm": 8,
+          "opening_mm": 10,
+          "opening_width_mm": 0.25,
+          "opening_height_mm": 3,
+          "inner_mm": 3
+        }
+      },
+      {
+        "id": "lens178",
+        "name": "178 · f=458.4 mm",
+        "type": "thin_lens",
+        "enabled": true,
+        "position": [
+          -70,
+          0,
+          518.4
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "diameter_mm": 25.4,
+          "focal_x_mm": 458.4,
+          "focal_y_mm": 458.4
+        }
+      },
+      {
+        "id": "echelle176",
+        "name": "176 · Echelle（反推参数）",
+        "type": "grating",
+        "enabled": true,
+        "position": [
+          -70,
+          0,
+          650
+        ],
+        "rotation": [
+          0,
+          64.59678381398015,
+          0
+        ],
+        "params": {
+          "width_mm": 50,
+          "height_mm": 25.4,
+          "grooves_mm": 78.51003612594427,
+          "order": 120,
+          "reflectance": 1,
+          "surface_mode": "flat",
+          "surface_coefficient_nm": 500
+        }
+      },
+      {
+        "id": "coarse179",
+        "name": "179 · 回程折转",
+        "type": "mirror",
+        "enabled": true,
+        "position": [
+          -54.604675786338,
+          0,
+          84.59705449930055
+        ],
+        "rotation": [
+          -180,
+          44.28694310887694,
+          0
+        ],
+        "params": {
+          "shape": "rectangle",
+          "diameter_mm": 25,
+          "width_mm": 12,
+          "height_mm": 8,
+          "radius_mm": 0,
+          "conic": 0,
+          "a4": 0,
+          "a6": 0,
+          "a8": 0,
+          "a10": 0,
+          "profile": "sphere",
+          "reflectance": 1
+        }
+      },
+      {
+        "id": "diffuser88",
+        "name": "88 · 扩散片（5°全角解释）",
+        "type": "diffuser",
+        "enabled": true,
+        "position": [
+          -110,
+          0,
+          60
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "circle",
+          "diameter_mm": 25.4,
+          "width_mm": 25.4,
+          "height_mm": 25.4,
+          "distribution": "uniform_cone",
+          "sigma_x_deg": 0.5,
+          "sigma_y_deg": 0.5,
+          "cone_half_angle_deg": 2.5,
+          "samples": 16,
+          "seed": 12345,
+          "transmittance": 1
+        }
+      },
+      {
+        "id": "etalon79",
+        "name": "79 · FP d=0.934 mm",
+        "type": "fp",
+        "enabled": true,
+        "position": [
+          -110,
+          0,
+          110
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "circle",
+          "diameter_mm": 25.4,
+          "width_mm": 25.4,
+          "height_mm": 25.4,
+          "gap_mm": 0.934,
+          "gap_index": 1.0003,
+          "reflectivity": 0.883,
+          "phase_rad": 0,
+          "transmission_factor": 0.5,
+          "trace_reflection": false
+        }
+      },
+      {
+        "id": "lens90",
+        "name": "90 · f=458.4 mm",
+        "type": "thin_lens",
+        "enabled": true,
+        "position": [
+          -110,
+          0,
+          130
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "diameter_mm": 25.4,
+          "focal_x_mm": 458.4,
+          "focal_y_mm": 458.4
+        }
+      },
+      {
+        "id": "fine_fold1",
+        "name": "FP 折转 1",
+        "type": "mirror",
+        "enabled": true,
+        "position": [
+          -110,
+          0,
+          275.5147208437255
+        ],
+        "rotation": [
+          0,
+          7.933207608927609,
+          0
+        ],
+        "params": {
+          "shape": "rectangle",
+          "diameter_mm": 25,
+          "width_mm": 25.4,
+          "height_mm": 25.4,
+          "radius_mm": 0,
+          "conic": 0,
+          "a4": 0,
+          "a6": 0,
+          "a8": 0,
+          "a10": 0,
+          "profile": "sphere",
+          "reflectance": 1
+        }
+      },
+      {
+        "id": "fine_fold2",
+        "name": "FP 折转 2（有限视场）",
+        "type": "mirror",
+        "enabled": true,
+        "position": [
+          -160,
+          0,
+          99.59705449930055
+        ],
+        "rotation": [
+          -180,
+          52.93320760892762,
+          0
+        ],
+        "params": {
+          "shape": "rectangle",
+          "diameter_mm": 25,
+          "width_mm": 18,
+          "height_mm": 25.4,
+          "radius_mm": 0,
+          "conic": 0,
+          "a4": 0,
+          "a6": 0,
+          "a8": 0,
+          "a10": 0,
+          "profile": "sphere",
+          "reflectance": 1
+        }
+      },
+      {
+        "id": "ccd180",
+        "name": "180 · 共享线阵 1024 × 25 μm",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          -30,
+          0,
+          94.49705449930056
+        ],
+        "rotation": [
+          0,
+          -90,
+          -180
+        ],
+        "params": {
+          "width_mm": 25.6,
+          "height_mm": 0.5,
+          "pixels_x": 1024,
+          "pixels_y": 1,
+          "absorb": true
+        }
+      }
+    ],
+    "analysis": {
+      "detector_id": "ccd180",
+      "scan_span_pm": 25,
+      "scan_samples": 101,
+      "scan_samples_x": 5,
+      "scan_samples_y": 3,
+      "instrument_fwhm_pm": 0
+    },
+    "metadata": {
+      "reference": "US6317448B1, Fig. 10 and Coarse/Fine Wavelength Measurement; Etalon Assembly",
+      "source_url": "https://patents.google.com/patent/US6317448B1/en",
+      "prescription": "Functional optical layout; folding distances and unspecified dimensions are illustrative, not a mechanical reconstruction.",
+      "disclosed": {
+        "wavelength_nm": 193.35,
+        "focal_length_mm": 458.4,
+        "fp_gap_mm": 0.934,
+        "n_gap": 1.0003,
+        "nominal_fsr_pm": 20,
+        "finesse_min": 25,
+        "approx_inner_R": 0.88,
+        "approx_transmission": 0.5,
+        "detector_mm": [
+          25.6,
+          0.5
+        ],
+        "pixels": 1024,
+        "pitch_mm": 0.025,
+        "coarse_scale_pm_pixel": 2.3
+      },
+      "supplementary": {
+        "external_index": 1.0003,
+        "echelle_order": 120,
+        "echelle_grooves_mm": 78.51003612594427,
+        "alpha_deg": 64.59678381398015,
+        "beta_deg": 66.59678381398015,
+        "off_littrow_deg": 2,
+        "slit_mm": [
+          0.25,
+          3
+        ],
+        "beam_mm": [
+          5,
+          3
+        ],
+        "diffuser_full_cone_deg": 5,
+        "fp_R": 0.883,
+        "fp_peak_scale": 0.5,
+        "note": "Grating parameters derived from nominal dispersion; R selected near 88% to meet finesse>=25; 50% used as a peak response scale. Lens 183/windows and atomic absorption are not resolved."
+      },
+      "readout_windows_mm": {
+        "coarse": [
+          -12.8,
+          -7
+        ],
+        "fine": [
+          -6.5,
+          12.8
+        ]
+      },
+      "folded_focal_path_mm": 458.4
+    },
+    "display": {
+      "ray_colormap": "viridis"
+    }
+  }
+}

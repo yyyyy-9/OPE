@@ -1,0 +1,139 @@
+{
+  "schema": "ope-v03",
+  "version": "0.9.1",
+  "scene": {
+    "schema": "ope-scene-v03",
+    "id": "singlet",
+    "name": "透镜与光阑",
+    "source": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "kind": "finite",
+      "shape": "rectangle",
+      "width_mm": 10,
+      "height_mm": 10,
+      "divergence_x_mrad": 0,
+      "divergence_y_mrad": 0,
+      "samples_x": 13,
+      "samples_y": 9,
+      "lambda_nm": 550,
+      "span_pm": 0,
+      "wavelength_count": 1,
+      "spectrum_fwhm_pm": 100
+    },
+    "settings": {
+      "max_events": 48,
+      "max_distance_mm": 2000,
+      "min_relative_weight": 0.000001,
+      "max_paths": 60000,
+      "fresnel_split": true,
+      "ambient_index": 1
+    },
+    "components": [
+      {
+        "id": "stop",
+        "name": "光阑 / 狭缝",
+        "type": "stop",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          45
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "circle",
+          "width_mm": 40,
+          "height_mm": 40,
+          "opening_mm": 6,
+          "opening_width_mm": 5,
+          "opening_height_mm": 15,
+          "inner_mm": 3
+        }
+      },
+      {
+        "id": "lens",
+        "name": "实体透镜",
+        "type": "lens",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          100
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "diameter_mm": 25,
+          "thickness_mm": 5,
+          "radius1_mm": 75,
+          "radius2_mm": -75,
+          "conic1": 0,
+          "conic2": 0,
+          "a4_1": 0,
+          "a6_1": 0,
+          "a8_1": 0,
+          "a10_1": 0,
+          "a4_2": 0,
+          "a6_2": 0,
+          "a8_2": 0,
+          "a10_2": 0,
+          "profile": "sphere",
+          "material": "bk7",
+          "index": 1.5,
+          "absorb_edge": true
+        }
+      },
+      {
+        "id": "detector",
+        "name": "探测器",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          180
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "width_mm": 25,
+          "height_mm": 25,
+          "pixels_x": 1024,
+          "pixels_y": 1024,
+          "absorb": true
+        }
+      }
+    ],
+    "analysis": {
+      "detector_id": "detector",
+      "scan_span_pm": 10,
+      "scan_samples": 161,
+      "scan_samples_x": 9,
+      "scan_samples_y": 5,
+      "instrument_fwhm_pm": 1
+    },
+    "metadata": {},
+    "display": {
+      "ray_colormap": "viridis"
+    }
+  }
+}

@@ -1,0 +1,2505 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "OPE unified Python local API",
+    "version": "0.10.2",
+    "description": "Loopback only. Common Python dispatcher; legacy /api/v1/sequential/ prefix is an alias."
+  },
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "summary": "Backend fingerprint and limits",
+        "responses": {
+          "200": {
+            "description": "JSON envelope with ok/data or binary static resource"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Origin/Host rejected"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "413": {
+            "description": "Payload too large"
+          }
+        }
+      }
+    },
+    "/api/v1/capabilities": {
+      "get": {
+        "summary": "Component/material defaults",
+        "responses": {
+          "200": {
+            "description": "JSON envelope with ok/data or binary static resource"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Origin/Host rejected"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "413": {
+            "description": "Payload too large"
+          }
+        }
+      }
+    },
+    "/api/v1/examples": {
+      "get": {
+        "summary": "Sequential examples",
+        "responses": {
+          "200": {
+            "description": "JSON envelope with ok/data or binary static resource"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Origin/Host rejected"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "413": {
+            "description": "Payload too large"
+          }
+        }
+      }
+    },
+    "/api/v1/examples/{id}": {
+      "get": {
+        "summary": "Sequential input",
+        "responses": {
+          "200": {
+            "description": "JSON envelope with ok/data or binary static resource"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Origin/Host rejected"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "413": {
+            "description": "Payload too large"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/examples/nonsequential": {
+      "get": {
+        "summary": "Eight scene examples",
+        "responses": {
+          "200": {
+            "description": "JSON envelope with ok/data or binary static resource"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Origin/Host rejected"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "413": {
+            "description": "Payload too large"
+          }
+        }
+      }
+    },
+    "/api/v1/examples/nonsequential/{id}": {
+      "get": {
+        "summary": "Scene input",
+        "responses": {
+          "200": {
+            "description": "JSON envelope with ok/data or binary static resource"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Origin/Host rejected"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "413": {
+            "description": "Payload too large"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/geometry": {
+      "post": {
+        "summary": "Python display mesh",
+        "responses": {
+          "200": {
+            "description": "JSON envelope with ok/data or binary static resource"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Origin/Host rejected"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "413": {
+            "description": "Payload too large"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/validate": {
+      "post": {
+        "summary": "Configuration and geometry validation",
+        "responses": {
+          "200": {
+            "description": "JSON envelope with ok/data or binary static resource"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Origin/Host rejected"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "413": {
+            "description": "Payload too large"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/littrow": {
+      "post": {
+        "summary": "Grating orientation helper",
+        "responses": {
+          "200": {
+            "description": "JSON envelope with ok/data or binary static resource"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Origin/Host rejected"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "413": {
+            "description": "Payload too large"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs": {
+      "get": {
+        "summary": "List/create/cancel jobs",
+        "responses": {
+          "200": {
+            "description": "JSON envelope with ok/data or binary static resource"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Origin/Host rejected"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "413": {
+            "description": "Payload too large"
+          }
+        }
+      },
+      "post": {
+        "summary": "List/create/cancel jobs",
+        "responses": {
+          "200": {
+            "description": "JSON envelope with ok/data or binary static resource"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Origin/Host rejected"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "413": {
+            "description": "Payload too large"
+          },
+          "202": {
+            "description": "Accepted queued job"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "List/create/cancel jobs",
+        "responses": {
+          "200": {
+            "description": "JSON envelope with ok/data or binary static resource"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Origin/Host rejected"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "413": {
+            "description": "Payload too large"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{id}": {
+      "get": {
+        "summary": "Read/cancel one job",
+        "responses": {
+          "200": {
+            "description": "JSON envelope with ok/data or binary static resource"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Origin/Host rejected"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "413": {
+            "description": "Payload too large"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Read/cancel one job",
+        "responses": {
+          "200": {
+            "description": "JSON envelope with ok/data or binary static resource"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Origin/Host rejected"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "413": {
+            "description": "Payload too large"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/runtime": {
+      "get": {
+        "summary": "Actual Python path, environment identity and optional Torch CPU capabilities",
+        "responses": {
+          "200": {
+            "description": "Local runtime metadata"
+          }
+        }
+      }
+    },
+    "/api/v1/runtime/select": {
+      "post": {
+        "summary": "Open the fixed Windows Python chooser",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Chooser started"
+          },
+          "400": {
+            "description": "Platform not supported"
+          }
+        }
+      }
+    },
+    "/api/v1/model-bridge": {
+      "post": {
+        "summary": "Validate supported prescription-to-physical-scene adaptation without changing input",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "document"
+                ],
+                "properties": {
+                  "document": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Supported component/surface mapping"
+          },
+          "400": {
+            "description": "Unsupported physical geometry or invalid input"
+          }
+        }
+      }
+    },
+    "/api/v1/model": {
+      "post": {
+        "summary": "Import or inspect the active physical model; preserves geometry when changing mode",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "document"
+                ],
+                "properties": {
+                  "document": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Normalized model, evaluated surface meshes and stable surface catalogue"
+          },
+          "400": {
+            "description": "Invalid physical input"
+          }
+        }
+      }
+    },
+    "/api/v1/export": {
+      "post": {
+        "summary": "Export completed result data to CSV",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "result",
+                  "kind"
+                ],
+                "properties": {
+                  "result": {
+                    "type": "object"
+                  },
+                  "kind": {
+                    "enum": [
+                      "rays",
+                      "hits",
+                      "detectors",
+                      "scan",
+                      "field",
+                      "performance",
+                      "by_group",
+                      "routes",
+                      "interference"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CSV text and MIME type"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "performanceOptions": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pupil_sampling": {
+            "type": "string",
+            "enum": [
+              "exit_plane",
+              "normalized_stop"
+            ],
+            "default": "exit_plane"
+          },
+          "grid_size": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 257,
+            "default": 33,
+            "enum": [
+              5,
+              7,
+              9,
+              11,
+              13,
+              15,
+              17,
+              19,
+              21,
+              23,
+              25,
+              27,
+              29,
+              31,
+              33,
+              35,
+              37,
+              39,
+              41,
+              43,
+              45,
+              47,
+              49,
+              51,
+              53,
+              55,
+              57,
+              59,
+              61,
+              63,
+              65,
+              129,
+              257
+            ]
+          },
+          "pupil_fraction": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "default": 0.95
+          },
+          "fft_size": {
+            "type": "integer",
+            "enum": [
+              64,
+              128,
+              256,
+              512,
+              1024
+            ],
+            "default": 256
+          },
+          "max_frequency_lp_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000,
+            "default": 100
+          },
+          "mtf_frequency_lp_mm": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10000,
+            "default": 30
+          },
+          "defocus_span_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 100,
+            "default": 0.15
+          },
+          "defocus_samples": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 101,
+            "default": 21,
+            "enum": [
+              5,
+              7,
+              9,
+              11,
+              13,
+              15,
+              17,
+              19,
+              21,
+              23,
+              25,
+              27,
+              29,
+              31,
+              33,
+              35,
+              37,
+              39,
+              41,
+              43,
+              45,
+              47,
+              49,
+              51,
+              53,
+              55,
+              57,
+              59,
+              61,
+              63,
+              65,
+              67,
+              69,
+              71,
+              73,
+              75,
+              77,
+              79,
+              81,
+              83,
+              85,
+              87,
+              89,
+              91,
+              93,
+              95,
+              97,
+              99,
+              101
+            ]
+          },
+          "fan_samples": {
+            "type": "integer",
+            "enum": [
+              33,
+              65,
+              129,
+              257
+            ],
+            "default": 65
+          }
+        }
+      },
+      "analyzeOptions": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "compensateOptions": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "torch-lbfgs",
+              "scipy-lbfgs"
+            ],
+            "default": "torch-lbfgs"
+          },
+          "max_iterations": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120,
+            "default": 35
+          },
+          "grid_size": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 65,
+            "default": 9,
+            "enum": [
+              5,
+              7,
+              9,
+              11,
+              13,
+              15,
+              17,
+              19,
+              21,
+              23,
+              25,
+              27,
+              29,
+              31,
+              33,
+              35,
+              37,
+              39,
+              41,
+              43,
+              45,
+              47,
+              49,
+              51,
+              53,
+              55,
+              57,
+              59,
+              61,
+              63,
+              65
+            ]
+          },
+          "regularization": {
+            "type": "number",
+            "minimum": 0,
+            "default": 1e-08
+          },
+          "zernike_terms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64
+          },
+          "zernike_indexing": {
+            "type": "string",
+            "enum": [
+              "fringe",
+              "noll",
+              "osa"
+            ]
+          },
+          "actuator": {
+            "type": "string",
+            "enum": [
+              "phase",
+              "zernike_sag"
+            ]
+          },
+          "surface_id": {
+            "type": "string"
+          },
+          "pupil_fraction": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1
+          },
+          "norm_radius_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "freeze_piston_tilt": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "traceOptions": {
+        "type": "object",
+        "properties": {
+          "detail": {
+            "type": "string",
+            "enum": [
+              "summary",
+              "hits",
+              "full",
+              "display"
+            ],
+            "default": "display"
+          },
+          "detector_id": {
+            "type": "string"
+          },
+          "spatial_coherence": {
+            "type": "string",
+            "enum": [
+              "independent",
+              "coherent",
+              "field_trace",
+              "auto"
+            ],
+            "default": "independent",
+            "description": "Independent launch samples, strict paraxial ray-tube reconstruction ('coherent'), or unified multi-channel field tracing with automatic caustic/ASR/edge-diffraction switching ('field_trace' / 'auto')."
+          },
+          "jones_uv": {
+            "description": "Enable polarized complex ray amplitudes with nonzero source-local Jones coefficients [[u_re,u_im],[v_re,v_im]].",
+            "examples": [
+              [
+                [
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ]
+            ],
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "scanOptions": {
+        "type": "object",
+        "properties": {
+          "detector_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "waveOptions": {
+        "type": "object",
+        "properties": {
+          "detail": {
+            "type": "string",
+            "enum": [
+              "summary",
+              "field"
+            ],
+            "default": "field"
+          },
+          "stop_after": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "vec3": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "items": {
+          "type": "number"
+        }
+      },
+      "surface": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "origin_mm",
+          "n_before",
+          "n_after",
+          "aperture"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "refract",
+              "mirror",
+              "stop",
+              "block",
+              "phase",
+              "detector",
+              "plane",
+              "reference",
+              "grating"
+            ]
+          },
+          "origin_mm": {
+            "$ref": "#/components/schemas/vec3"
+          },
+          "rotation_deg": {
+            "$ref": "#/components/schemas/vec3"
+          },
+          "n_before": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "n_after": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "radius_mm": {
+            "type": "number"
+          },
+          "conic": {
+            "type": "number"
+          },
+          "asphere": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "phase_coeff_nm": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "aperture": {
+            "type": "object",
+            "required": [
+              "shape",
+              "width_mm",
+              "height_mm"
+            ],
+            "properties": {
+              "shape": {
+                "enum": [
+                  "circle",
+                  "ellipse",
+                  "rectangle",
+                  "annular",
+                  "unbounded"
+                ]
+              },
+              "width_mm": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "height_mm": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          },
+          "grooves_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "order": {
+            "type": "integer"
+          },
+          "groove_angle_deg": {
+            "type": "number"
+          },
+          "grating_mode": {
+            "enum": [
+              "reflection",
+              "transmission"
+            ]
+          },
+          "diffraction_efficiency": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "profile": {
+            "enum": [
+              "conic",
+              "sphere",
+              "cylinder_u",
+              "cylinder_v",
+              "zernike",
+              "grid_sag"
+            ]
+          },
+          "zernike_coeff_mm": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "zernike_radius_mm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "zernike_indexing": {
+            "enum": [
+              "fringe",
+              "noll",
+              "osa"
+            ]
+          },
+          "grid_sag": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        }
+      },
+      "sequentialDocument": {
+        "type": "object",
+        "required": [
+          "system"
+        ],
+        "properties": {
+          "system": {
+            "type": "object",
+            "required": [
+              "schema_version",
+              "surfaces",
+              "wavelength_nm",
+              "input_index"
+            ],
+            "properties": {
+              "schema_version": {
+                "const": "ope-sequential-v1"
+              },
+              "surfaces": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 100,
+                "items": {
+                  "$ref": "#/components/schemas/surface"
+                }
+              },
+              "wavelength_nm": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "input_index": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          },
+          "fields": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "origin_mm"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "origin_mm": {
+                  "$ref": "#/components/schemas/vec3"
+                }
+              }
+            }
+          },
+          "analysis": {
+            "type": "object"
+          }
+        }
+      },
+      "params_stop": {
+        "type": "object",
+        "properties": {
+          "shape": {
+            "type": "string"
+          },
+          "width_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "height_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "opening_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "opening_width_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "opening_height_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "inner_mm": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "shape",
+          "width_mm",
+          "height_mm",
+          "opening_mm",
+          "opening_width_mm",
+          "opening_height_mm",
+          "inner_mm"
+        ]
+      },
+      "params_block": {
+        "type": "object",
+        "properties": {
+          "shape": {
+            "type": "string"
+          },
+          "width_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "height_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "shape",
+          "width_mm",
+          "height_mm"
+        ]
+      },
+      "params_lens": {
+        "type": "object",
+        "properties": {
+          "diameter_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "thickness_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "radius1_mm": {
+            "type": "number"
+          },
+          "radius2_mm": {
+            "type": "number"
+          },
+          "conic1": {
+            "type": "number"
+          },
+          "conic2": {
+            "type": "number"
+          },
+          "a4_1": {
+            "type": "number"
+          },
+          "a6_1": {
+            "type": "number"
+          },
+          "a8_1": {
+            "type": "number"
+          },
+          "a10_1": {
+            "type": "number"
+          },
+          "a4_2": {
+            "type": "number"
+          },
+          "a6_2": {
+            "type": "number"
+          },
+          "a8_2": {
+            "type": "number"
+          },
+          "a10_2": {
+            "type": "number"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "material": {
+            "type": "string"
+          },
+          "index": {
+            "type": "number"
+          },
+          "absorb_edge": {
+            "type": "boolean"
+          },
+          "wedge_x_deg": {
+            "type": "number"
+          },
+          "wedge_y_deg": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "diameter_mm",
+          "thickness_mm",
+          "radius1_mm",
+          "radius2_mm",
+          "conic1",
+          "conic2",
+          "a4_1",
+          "a6_1",
+          "a8_1",
+          "a10_1",
+          "a4_2",
+          "a6_2",
+          "a8_2",
+          "a10_2",
+          "profile",
+          "material",
+          "index",
+          "absorb_edge"
+        ]
+      },
+      "params_plate": {
+        "type": "object",
+        "properties": {
+          "diameter_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "thickness_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "material": {
+            "type": "string"
+          },
+          "index": {
+            "type": "number"
+          },
+          "absorb_edge": {
+            "type": "boolean"
+          },
+          "wedge_x_deg": {
+            "type": "number"
+          },
+          "wedge_y_deg": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "diameter_mm",
+          "thickness_mm",
+          "material",
+          "index",
+          "absorb_edge"
+        ]
+      },
+      "params_prism": {
+        "type": "object",
+        "properties": {
+          "width_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "height_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "apex_deg": {
+            "type": "number"
+          },
+          "material": {
+            "type": "string"
+          },
+          "index": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "width_mm",
+          "height_mm",
+          "apex_deg",
+          "material",
+          "index"
+        ]
+      },
+      "params_mirror": {
+        "type": "object",
+        "properties": {
+          "shape": {
+            "type": "string"
+          },
+          "diameter_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "width_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "height_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "radius_mm": {
+            "type": "number"
+          },
+          "conic": {
+            "type": "number"
+          },
+          "a4": {
+            "type": "number"
+          },
+          "a6": {
+            "type": "number"
+          },
+          "a8": {
+            "type": "number"
+          },
+          "a10": {
+            "type": "number"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "reflectance": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "reflection_phase_rad": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "shape",
+          "diameter_mm",
+          "width_mm",
+          "height_mm",
+          "radius_mm",
+          "conic",
+          "a4",
+          "a6",
+          "a8",
+          "a10",
+          "profile",
+          "reflectance"
+        ]
+      },
+      "params_splitter": {
+        "type": "object",
+        "properties": {
+          "width_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "height_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "reflectance": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "transmittance": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "reflection_phase_rad": {
+            "type": "number"
+          },
+          "transmission_phase_rad": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "width_mm",
+          "height_mm",
+          "reflectance",
+          "transmittance"
+        ]
+      },
+      "params_grating": {
+        "type": "object",
+        "properties": {
+          "width_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "height_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "grooves_mm": {
+            "type": "number"
+          },
+          "order": {
+            "type": "number"
+          },
+          "reflectance": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "surface_mode": {
+            "type": "string"
+          },
+          "surface_coefficient_nm": {
+            "type": "number"
+          },
+          "groove_angle_deg": {
+            "type": "number"
+          },
+          "grating_mode": {
+            "enum": [
+              "reflection",
+              "transmission"
+            ]
+          },
+          "transmittance": {
+            "type": "number"
+          },
+          "index_before": {
+            "type": "number"
+          },
+          "index_after": {
+            "type": "number"
+          },
+          "material_before": {
+            "type": "string"
+          },
+          "material_after": {
+            "type": "string"
+          },
+          "coherent_grating": {
+            "type": "boolean"
+          },
+          "te_efficiency": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "tm_efficiency": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "te_phase_rad": {
+            "type": "number"
+          },
+          "tm_phase_rad": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "width_mm",
+          "height_mm",
+          "grooves_mm",
+          "order",
+          "reflectance",
+          "surface_mode",
+          "surface_coefficient_nm"
+        ]
+      },
+      "params_detector": {
+        "type": "object",
+        "properties": {
+          "width_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "height_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "pixels_x": {
+            "type": "number"
+          },
+          "pixels_y": {
+            "type": "number"
+          },
+          "absorb": {
+            "type": "boolean"
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "rectangle",
+              "circle"
+            ]
+          }
+        },
+        "required": [
+          "width_mm",
+          "height_mm",
+          "pixels_x",
+          "pixels_y",
+          "absorb"
+        ]
+      },
+      "params_thin_lens": {
+        "type": "object",
+        "properties": {
+          "diameter_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "focal_x_mm": {
+            "type": "number"
+          },
+          "focal_y_mm": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "diameter_mm",
+          "focal_x_mm",
+          "focal_y_mm"
+        ]
+      },
+      "params_mla": {
+        "type": "object",
+        "properties": {
+          "pitch_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "count_x": {
+            "type": "number"
+          },
+          "count_y": {
+            "type": "number"
+          },
+          "focal_x_mm": {
+            "type": "number"
+          },
+          "focal_y_mm": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "pitch_mm",
+          "count_x",
+          "count_y",
+          "focal_x_mm",
+          "focal_y_mm"
+        ]
+      },
+      "params_ideal_group": {
+        "type": "object",
+        "properties": {
+          "width_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "height_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "length_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "mx": {
+            "type": "number"
+          },
+          "my": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "width_mm",
+          "height_mm",
+          "length_mm",
+          "mx",
+          "my"
+        ]
+      },
+      "params_diffuser": {
+        "type": "object",
+        "properties": {
+          "shape": {
+            "type": "string"
+          },
+          "diameter_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "width_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "height_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "distribution": {
+            "type": "string"
+          },
+          "sigma_x_deg": {
+            "type": "number"
+          },
+          "sigma_y_deg": {
+            "type": "number"
+          },
+          "cone_half_angle_deg": {
+            "type": "number"
+          },
+          "samples": {
+            "type": "number"
+          },
+          "seed": {
+            "type": "number"
+          },
+          "transmittance": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "shape",
+          "diameter_mm",
+          "width_mm",
+          "height_mm",
+          "distribution",
+          "sigma_x_deg",
+          "sigma_y_deg",
+          "cone_half_angle_deg",
+          "samples",
+          "seed",
+          "transmittance"
+        ]
+      },
+      "params_fp": {
+        "type": "object",
+        "properties": {
+          "shape": {
+            "type": "string"
+          },
+          "diameter_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "width_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "height_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000
+          },
+          "gap_mm": {
+            "type": "number"
+          },
+          "gap_index": {
+            "type": "number"
+          },
+          "reflectivity": {
+            "type": "number"
+          },
+          "phase_rad": {
+            "type": "number"
+          },
+          "transmission_factor": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "trace_reflection": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shape",
+          "diameter_mm",
+          "width_mm",
+          "height_mm",
+          "gap_mm",
+          "gap_index",
+          "reflectivity",
+          "phase_rad",
+          "transmission_factor",
+          "trace_reflection"
+        ]
+      },
+      "sceneDocument": {
+        "type": "object",
+        "required": [
+          "components",
+          "source",
+          "settings"
+        ],
+        "properties": {
+          "schema": {
+            "const": "ope-scene-v03"
+          },
+          "source": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "finite",
+                  "point"
+                ]
+              },
+              "shape": {
+                "type": "string",
+                "enum": [
+                  "rectangle",
+                  "circle",
+                  "ellipse"
+                ]
+              },
+              "width_mm": {
+                "type": "number",
+                "minimum": 0.001,
+                "maximum": 1000
+              },
+              "height_mm": {
+                "type": "number",
+                "minimum": 0.001,
+                "maximum": 1000
+              },
+              "divergence_x_mrad": {
+                "type": "number"
+              },
+              "divergence_y_mrad": {
+                "type": "number"
+              },
+              "samples_x": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 2049
+              },
+              "samples_y": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 2049
+              },
+              "lambda_nm": {
+                "type": "number",
+                "minimum": 100,
+                "maximum": 10000
+              },
+              "span_pm": {
+                "type": "number"
+              },
+              "wavelength_count": {
+                "type": "number"
+              },
+              "spectrum_fwhm_pm": {
+                "type": "number"
+              },
+              "position": {
+                "$ref": "#/components/schemas/vec3"
+              },
+              "rotation": {
+                "$ref": "#/components/schemas/vec3"
+              }
+            },
+            "required": [
+              "kind",
+              "shape",
+              "width_mm",
+              "height_mm",
+              "divergence_x_mrad",
+              "divergence_y_mrad",
+              "samples_x",
+              "samples_y",
+              "lambda_nm",
+              "span_pm",
+              "wavelength_count",
+              "spectrum_fwhm_pm",
+              "position",
+              "rotation"
+            ]
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "max_events": {
+                "type": "number"
+              },
+              "max_distance_mm": {
+                "type": "number"
+              },
+              "min_relative_weight": {
+                "type": "number"
+              },
+              "max_paths": {
+                "type": "number"
+              },
+              "fresnel_split": {
+                "type": "boolean"
+              },
+              "ambient_index": {
+                "type": "number"
+              }
+            }
+          },
+          "components": {
+            "type": "array",
+            "maxItems": 150,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "type",
+                "enabled",
+                "position",
+                "rotation",
+                "params"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "type": {
+                  "enum": [
+                    "stop",
+                    "block",
+                    "lens",
+                    "plate",
+                    "prism",
+                    "mirror",
+                    "splitter",
+                    "grating",
+                    "detector",
+                    "thin_lens",
+                    "mla",
+                    "ideal_group",
+                    "diffuser",
+                    "fp"
+                  ]
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "position": {
+                  "$ref": "#/components/schemas/vec3"
+                },
+                "rotation": {
+                  "$ref": "#/components/schemas/vec3"
+                },
+                "params": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "phaseMap": {
+        "type": "object",
+        "required": [
+          "nx",
+          "ny",
+          "dx_mm",
+          "dy_mm",
+          "unit",
+          "values"
+        ],
+        "properties": {
+          "nx": {
+            "type": "integer",
+            "minimum": 8,
+            "maximum": 512
+          },
+          "ny": {
+            "type": "integer",
+            "minimum": 8,
+            "maximum": 512
+          },
+          "dx_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "dy_mm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "unit": {
+            "enum": [
+              "rad",
+              "opd_nm"
+            ]
+          },
+          "values": {
+            "type": "array"
+          }
+        }
+      },
+      "sourceField": {
+        "type": "object",
+        "required": [
+          "id",
+          "offset_mm",
+          "tilt_deg",
+          "weight"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "offset_mm": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
+          "pupil_aiming": {
+            "enum": [
+              "manual",
+              "stop"
+            ]
+          },
+          "tilt_deg": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number"
+            }
+          },
+          "weight": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      },
+      "illumination": {
+        "type": "object",
+        "required": [
+          "kind",
+          "position",
+          "rotation",
+          "lambda_nm"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "point",
+              "finite"
+            ]
+          },
+          "position": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
+          "rotation": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
+          "lambda_nm": {
+            "type": "number",
+            "minimum": 100,
+            "maximum": 10000
+          },
+          "fields": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 9,
+            "items": {
+              "$ref": "#/components/schemas/sourceField"
+            }
+          },
+          "wavelengths_nm": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 7,
+            "items": {
+              "type": "number",
+              "minimum": 100,
+              "maximum": 10000
+            }
+          },
+          "width_mm": {
+            "type": "number",
+            "minimum": 0.001
+          },
+          "height_mm": {
+            "type": "number",
+            "minimum": 0.001
+          },
+          "sampling": {
+            "enum": [
+              "grid",
+              "hexapolar"
+            ]
+          },
+          "rings": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 25
+          },
+          "cone_half_angle_rad": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1.5707963267948966
+          }
+        }
+      },
+      "PhysicalElement": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "position_mm": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
+          "rotation_deg": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
+          "parameters": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type",
+          "enabled",
+          "position_mm",
+          "rotation_deg",
+          "parameters"
+        ],
+        "additionalProperties": false
+      },
+      "OpticalModel": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "const": "ope-optical-model-v1"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "sequential",
+              "nonsequential"
+            ]
+          },
+          "units": {
+            "type": "object",
+            "properties": {
+              "length": {
+                "const": "mm"
+              },
+              "wavelength": {
+                "const": "nm"
+              },
+              "spectral_width": {
+                "const": "pm"
+              },
+              "angle": {
+                "const": "deg"
+              },
+              "opd": {
+                "const": "nm"
+              }
+            },
+            "required": [
+              "length",
+              "wavelength",
+              "spectral_width",
+              "angle",
+              "opd"
+            ],
+            "additionalProperties": false
+          },
+          "environment": {
+            "type": "object",
+            "required": [
+              "medium_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "medium_id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "illumination": {
+            "type": "object"
+          },
+          "elements": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 150,
+            "items": {
+              "$ref": "#/components/schemas/PhysicalElement"
+            }
+          },
+          "tracing": {
+            "type": "object"
+          },
+          "analysis": {
+            "type": "object"
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "wave": {
+            "type": "object"
+          },
+          "media": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Medium"
+            }
+          }
+        },
+        "required": [
+          "schema",
+          "id",
+          "name",
+          "mode",
+          "units",
+          "environment",
+          "illumination",
+          "elements",
+          "tracing",
+          "analysis",
+          "metadata",
+          "media"
+        ],
+        "additionalProperties": false
+      },
+      "Medium": {
+        "type": "object",
+        "required": [
+          "name",
+          "model",
+          "index"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "constant",
+              "bk7",
+              "silica",
+              "caf2",
+              "tabulated",
+              "birefringent",
+              "grin"
+            ]
+          },
+          "samples": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1024,
+            "items": {
+              "type": "object",
+              "required": [
+                "wavelength_nm",
+                "index"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "wavelength_nm": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "index": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 4
+                }
+              }
+            }
+          },
+          "no": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 4
+          },
+          "ne": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 4
+          },
+          "no_samples": {
+            "type": "array"
+          },
+          "ne_samples": {
+            "type": "array"
+          },
+          "optic_axis": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
+          "optic_axis_frame": {
+            "type": "string",
+            "enum": [
+              "local",
+              "global"
+            ]
+          },
+          "grin_profile": {
+            "type": "object"
+          },
+          "zemax_material": {
+            "type": "object"
+          },
+          "index": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 4
+          }
+        }
+      },
+      "OpticalProject": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "const": "ope-optical-project-v1"
+          },
+          "name": {
+            "type": "string"
+          },
+          "active_model_id": {
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/OpticalModel"
+            }
+          }
+        },
+        "required": [
+          "schema",
+          "name",
+          "active_model_id",
+          "models"
+        ],
+        "additionalProperties": false
+      },
+      "ExecutionRequest": {
+        "title": "OPE calculation request contract",
+        "type": "object",
+        "required": [
+          "schema",
+          "operation",
+          "document",
+          "options"
+        ],
+        "properties": {
+          "schema": {
+            "const": "ope-execution-v1"
+          },
+          "operation": {
+            "enum": [
+              "analyze",
+              "compensate",
+              "trace",
+              "scan",
+              "wave",
+              "geometry",
+              "validate",
+              "performance"
+            ]
+          },
+          "document": {
+            "type": "object"
+          },
+          "options": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "performance"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "options": {
+                  "$ref": "#/components/schemas/performanceOptions"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "analyze"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "options": {
+                  "$ref": "#/components/schemas/analyzeOptions"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "compensate"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "options": {
+                  "$ref": "#/components/schemas/compensateOptions"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "trace"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "options": {
+                  "$ref": "#/components/schemas/traceOptions"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "scan"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "options": {
+                  "$ref": "#/components/schemas/scanOptions"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "wave"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "options": {
+                  "$ref": "#/components/schemas/waveOptions"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "geometry"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "options": {
+                  "$ref": "#/components/schemas/analyzeOptions"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "validate"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "options": {
+                  "$ref": "#/components/schemas/analyzeOptions"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

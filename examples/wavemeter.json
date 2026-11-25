@@ -1,0 +1,526 @@
+{
+  "schema": "ope-v03",
+  "version": "0.9.1",
+  "scene": {
+    "schema": "ope-scene-v03",
+    "id": "wavemeter",
+    "name": "193 nm 波长监控 · US6317448B1",
+    "source": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "kind": "finite",
+      "shape": "rectangle",
+      "width_mm": 5,
+      "height_mm": 3,
+      "divergence_x_mrad": 0,
+      "divergence_y_mrad": 0,
+      "samples_x": 81,
+      "samples_y": 17,
+      "lambda_nm": 193.35,
+      "span_pm": 0,
+      "wavelength_count": 1,
+      "spectrum_fwhm_pm": 0.6
+    },
+    "settings": {
+      "max_events": 36,
+      "max_distance_mm": 2600,
+      "min_relative_weight": 0.000001,
+      "max_paths": 120000,
+      "fresnel_split": false,
+      "ambient_index": 1.0003
+    },
+    "components": [
+      {
+        "id": "sample170",
+        "name": "170 · 4.5% 取样",
+        "type": "splitter",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          30
+        ],
+        "rotation": [
+          0,
+          44.99999999999999,
+          0
+        ],
+        "params": {
+          "width_mm": 20,
+          "height_mm": 12,
+          "reflectance": 0.045,
+          "transmittance": 0.955
+        }
+      },
+      {
+        "id": "output",
+        "name": "主输出端口",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          65
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "width_mm": 12,
+          "height_mm": 8,
+          "pixels_x": 1,
+          "pixels_y": 1,
+          "absorb": true
+        }
+      },
+      {
+        "id": "energy171",
+        "name": "171 · 4% 能量取样",
+        "type": "splitter",
+        "enabled": true,
+        "position": [
+          -30,
+          0,
+          30
+        ],
+        "rotation": [
+          -180,
+          44.99999999999999,
+          0
+        ],
+        "params": {
+          "width_mm": 20,
+          "height_mm": 12,
+          "reflectance": 0.04,
+          "transmittance": 0.96
+        }
+      },
+      {
+        "id": "energy172",
+        "name": "172 · 能量端口",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          -30,
+          0,
+          65
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "width_mm": 12,
+          "height_mm": 8,
+          "pixels_x": 1,
+          "pixels_y": 1,
+          "absorb": true
+        }
+      },
+      {
+        "id": "coarse173",
+        "name": "173 · 4% 粗测",
+        "type": "splitter",
+        "enabled": true,
+        "position": [
+          -70,
+          0,
+          30
+        ],
+        "rotation": [
+          -180,
+          44.99999999999999,
+          0
+        ],
+        "params": {
+          "width_mm": 20,
+          "height_mm": 12,
+          "reflectance": 0.04,
+          "transmittance": 0.96
+        }
+      },
+      {
+        "id": "fine182",
+        "name": "182 · 95% 精测",
+        "type": "splitter",
+        "enabled": true,
+        "position": [
+          -110,
+          0,
+          30
+        ],
+        "rotation": [
+          -180,
+          44.99999999999999,
+          0
+        ],
+        "params": {
+          "width_mm": 20,
+          "height_mm": 12,
+          "reflectance": 0.95,
+          "transmittance": 0.050000000000000044
+        }
+      },
+      {
+        "id": "reference_port",
+        "name": "AWR 预留端口（无吸收模型）",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          -145,
+          0,
+          30
+        ],
+        "rotation": [
+          0,
+          -90,
+          0
+        ],
+        "params": {
+          "width_mm": 12,
+          "height_mm": 8,
+          "pixels_x": 1,
+          "pixels_y": 1,
+          "absorb": true
+        }
+      },
+      {
+        "id": "slit177",
+        "name": "177 · 狭缝（补充尺寸）",
+        "type": "stop",
+        "enabled": true,
+        "position": [
+          -70,
+          0,
+          60
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "rectangle",
+          "width_mm": 16,
+          "height_mm": 8,
+          "opening_mm": 10,
+          "opening_width_mm": 0.25,
+          "opening_height_mm": 3,
+          "inner_mm": 3
+        }
+      },
+      {
+        "id": "lens178",
+        "name": "178 · f=458.4 mm",
+        "type": "thin_lens",
+        "enabled": true,
+        "position": [
+          -70,
+          0,
+          518.4
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "diameter_mm": 25.4,
+          "focal_x_mm": 458.4,
+          "focal_y_mm": 458.4
+        }
+      },
+      {
+        "id": "echelle176",
+        "name": "176 · Echelle（反推参数）",
+        "type": "grating",
+        "enabled": true,
+        "position": [
+          -70,
+          0,
+          650
+        ],
+        "rotation": [
+          0,
+          64.59678381398015,
+          0
+        ],
+        "params": {
+          "width_mm": 50,
+          "height_mm": 25.4,
+          "grooves_mm": 78.51003612594427,
+          "order": 120,
+          "reflectance": 1,
+          "surface_mode": "flat",
+          "surface_coefficient_nm": 500
+        }
+      },
+      {
+        "id": "coarse179",
+        "name": "179 · 回程折转",
+        "type": "mirror",
+        "enabled": true,
+        "position": [
+          -54.604675786338,
+          0,
+          84.59705449930055
+        ],
+        "rotation": [
+          -180,
+          44.28694310887694,
+          0
+        ],
+        "params": {
+          "shape": "rectangle",
+          "diameter_mm": 25,
+          "width_mm": 12,
+          "height_mm": 8,
+          "radius_mm": 0,
+          "conic": 0,
+          "a4": 0,
+          "a6": 0,
+          "a8": 0,
+          "a10": 0,
+          "profile": "sphere",
+          "reflectance": 1
+        }
+      },
+      {
+        "id": "diffuser88",
+        "name": "88 · 扩散片（5°全角解释）",
+        "type": "diffuser",
+        "enabled": true,
+        "position": [
+          -110,
+          0,
+          60
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "circle",
+          "diameter_mm": 25.4,
+          "width_mm": 25.4,
+          "height_mm": 25.4,
+          "distribution": "uniform_cone",
+          "sigma_x_deg": 0.5,
+          "sigma_y_deg": 0.5,
+          "cone_half_angle_deg": 2.5,
+          "samples": 16,
+          "seed": 12345,
+          "transmittance": 1
+        }
+      },
+      {
+        "id": "etalon79",
+        "name": "79 · FP d=0.934 mm",
+        "type": "fp",
+        "enabled": true,
+        "position": [
+          -110,
+          0,
+          110
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "circle",
+          "diameter_mm": 25.4,
+          "width_mm": 25.4,
+          "height_mm": 25.4,
+          "gap_mm": 0.934,
+          "gap_index": 1.0003,
+          "reflectivity": 0.883,
+          "phase_rad": 0,
+          "transmission_factor": 0.5,
+          "trace_reflection": false
+        }
+      },
+      {
+        "id": "lens90",
+        "name": "90 · f=458.4 mm",
+        "type": "thin_lens",
+        "enabled": true,
+        "position": [
+          -110,
+          0,
+          130
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "diameter_mm": 25.4,
+          "focal_x_mm": 458.4,
+          "focal_y_mm": 458.4
+        }
+      },
+      {
+        "id": "fine_fold1",
+        "name": "FP 折转 1",
+        "type": "mirror",
+        "enabled": true,
+        "position": [
+          -110,
+          0,
+          275.5147208437255
+        ],
+        "rotation": [
+          0,
+          7.933207608927609,
+          0
+        ],
+        "params": {
+          "shape": "rectangle",
+          "diameter_mm": 25,
+          "width_mm": 25.4,
+          "height_mm": 25.4,
+          "radius_mm": 0,
+          "conic": 0,
+          "a4": 0,
+          "a6": 0,
+          "a8": 0,
+          "a10": 0,
+          "profile": "sphere",
+          "reflectance": 1
+        }
+      },
+      {
+        "id": "fine_fold2",
+        "name": "FP 折转 2（有限视场）",
+        "type": "mirror",
+        "enabled": true,
+        "position": [
+          -160,
+          0,
+          99.59705449930055
+        ],
+        "rotation": [
+          -180,
+          52.93320760892762,
+          0
+        ],
+        "params": {
+          "shape": "rectangle",
+          "diameter_mm": 25,
+          "width_mm": 18,
+          "height_mm": 25.4,
+          "radius_mm": 0,
+          "conic": 0,
+          "a4": 0,
+          "a6": 0,
+          "a8": 0,
+          "a10": 0,
+          "profile": "sphere",
+          "reflectance": 1
+        }
+      },
+      {
+        "id": "ccd180",
+        "name": "180 · 共享线阵 1024 × 25 μm",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          -30,
+          0,
+          94.49705449930056
+        ],
+        "rotation": [
+          0,
+          -90,
+          -180
+        ],
+        "params": {
+          "width_mm": 25.6,
+          "height_mm": 0.5,
+          "pixels_x": 1024,
+          "pixels_y": 1,
+          "absorb": true
+        }
+      }
+    ],
+    "analysis": {
+      "detector_id": "ccd180",
+      "scan_span_pm": 25,
+      "scan_samples": 101,
+      "scan_samples_x": 5,
+      "scan_samples_y": 3,
+      "instrument_fwhm_pm": 0
+    },
+    "metadata": {
+      "reference": "US6317448B1, Fig. 10 and Coarse/Fine Wavelength Measurement; Etalon Assembly",
+      "source_url": "https://patents.google.com/patent/US6317448B1/en",
+      "prescription": "Functional optical layout; folding distances and unspecified dimensions are illustrative, not a mechanical reconstruction.",
+      "disclosed": {
+        "wavelength_nm": 193.35,
+        "focal_length_mm": 458.4,
+        "fp_gap_mm": 0.934,
+        "n_gap": 1.0003,
+        "nominal_fsr_pm": 20,
+        "finesse_min": 25,
+        "approx_inner_R": 0.88,
+        "approx_transmission": 0.5,
+        "detector_mm": [
+          25.6,
+          0.5
+        ],
+        "pixels": 1024,
+        "pitch_mm": 0.025,
+        "coarse_scale_pm_pixel": 2.3
+      },
+      "supplementary": {
+        "external_index": 1.0003,
+        "echelle_order": 120,
+        "echelle_grooves_mm": 78.51003612594427,
+        "alpha_deg": 64.59678381398015,
+        "beta_deg": 66.59678381398015,
+        "off_littrow_deg": 2,
+        "slit_mm": [
+          0.25,
+          3
+        ],
+        "beam_mm": [
+          5,
+          3
+        ],
+        "diffuser_full_cone_deg": 5,
+        "fp_R": 0.883,
+        "fp_peak_scale": 0.5,
+        "note": "Grating parameters derived from nominal dispersion; R selected near 88% to meet finesse>=25; 50% used as a peak response scale. Lens 183/windows and atomic absorption are not resolved."
+      },
+      "readout_windows_mm": {
+        "coarse": [
+          -12.8,
+          -7
+        ],
+        "fine": [
+          -6.5,
+          12.8
+        ]
+      },
+      "folded_focal_path_mm": 458.4
+    },
+    "display": {
+      "ray_colormap": "viridis"
+    }
+  }
+}

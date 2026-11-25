@@ -1,0 +1,176 @@
+{
+  "schema": "ope-optical-model-v1",
+  "id": "tilted-mirror-interferometer",
+  "name": "两束剪切干涉 · 倾斜平面镜",
+  "units": {
+    "length": "mm",
+    "wavelength": "nm",
+    "spectral_width": "pm",
+    "angle": "deg",
+    "opd": "nm"
+  },
+  "mode": "nonsequential",
+  "environment": {
+    "medium_id": "ambient"
+  },
+  "media": {
+    "ambient": {
+      "name": "环境介质",
+      "model": "constant",
+      "index": 1
+    }
+  },
+  "illumination": {
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "kind": "finite",
+    "shape": "rectangle",
+    "width_mm": 2,
+    "height_mm": 2,
+    "divergence_x_mrad": 0,
+    "divergence_y_mrad": 0,
+    "samples_x": 9,
+    "samples_y": 9,
+    "lambda_nm": 633,
+    "span_pm": 0,
+    "wavelength_count": 1,
+    "spectrum_fwhm_pm": 100,
+    "fields": [
+      {
+        "id": "field_0",
+        "offset_mm": [
+          0,
+          0,
+          0
+        ],
+        "tilt_deg": [
+          0,
+          0.01
+        ],
+        "weight": 1
+      }
+    ]
+  },
+  "elements": [
+    {
+      "id": "BS",
+      "name": "分光面",
+      "type": "splitter",
+      "enabled": true,
+      "position_mm": [
+        0,
+        0,
+        5
+      ],
+      "rotation_deg": [
+        0,
+        0,
+        0
+      ],
+      "parameters": {
+        "width_mm": 30,
+        "height_mm": 30,
+        "reflectance": 0.5,
+        "transmittance": 0.5,
+        "reflection_phase_rad": 1.5707963267948966,
+        "transmission_phase_rad": 0
+      }
+    },
+    {
+      "id": "M",
+      "name": "反射镜",
+      "type": "mirror",
+      "enabled": true,
+      "position_mm": [
+        0,
+        0,
+        520
+      ],
+      "rotation_deg": [
+        0,
+        0.03,
+        0
+      ],
+      "parameters": {
+        "shape": "circle",
+        "diameter_mm": 25,
+        "width_mm": 25,
+        "height_mm": 25,
+        "radius_mm": 0,
+        "conic": 0,
+        "a4": 0,
+        "a6": 0,
+        "a8": 0,
+        "a10": 0,
+        "profile": "sphere",
+        "reflectance": 1,
+        "reflection_phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "id": "CCD",
+      "name": "探测器",
+      "type": "detector",
+      "enabled": true,
+      "position_mm": [
+        0,
+        0,
+        -1
+      ],
+      "rotation_deg": [
+        0,
+        0,
+        0
+      ],
+      "parameters": {
+        "width_mm": 4,
+        "height_mm": 2,
+        "pixels_x": 80,
+        "pixels_y": 10,
+        "absorb": true,
+        "shape": "rectangle"
+      }
+    }
+  ],
+  "tracing": {
+    "max_events": 4,
+    "max_distance_mm": 2000,
+    "min_relative_weight": 1e-12,
+    "max_paths": 60000,
+    "fresnel_split": true
+  },
+  "analysis": {
+    "detector_id": "CCD",
+    "scan_span_pm": 10,
+    "scan_samples": 161,
+    "scan_samples_x": 9,
+    "scan_samples_y": 5,
+    "instrument_fwhm_pm": 1,
+    "trace_options": {
+      "spatial_coherence": "coherent",
+      "jones_uv": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ]
+      ]
+    }
+  },
+  "metadata": {
+    "description": "633 nm 均匀单模准直光经过分光面；相机接收直接反射和经倾斜镜一次往返的两条路径。",
+    "camera_measurement": "相机像元积分功率，以入射总功率为 1。",
+    "truncation": "max_events=4 selects the direct reflection and first mirror return; later cavity returns are excluded."
+  }
+}

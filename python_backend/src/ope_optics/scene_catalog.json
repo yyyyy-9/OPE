@@ -1,0 +1,393 @@
+{
+  "protocol": "ope-api-v1",
+  "version": "0.9.1",
+  "units": {
+    "position": "mm",
+    "wavelength": "nm",
+    "spectral_width": "pm",
+    "rotation": "degree",
+    "source_divergence": "mrad (full angle)"
+  },
+  "scene_schema": "ope-scene-v03",
+  "document_schema": "ope-v03",
+  "types": [
+    {
+      "type": "stop",
+      "name": "光阑 / 狭缝",
+      "defaults": {
+        "shape": "circle",
+        "width_mm": 40,
+        "height_mm": 40,
+        "opening_mm": 10,
+        "opening_width_mm": 5,
+        "opening_height_mm": 15,
+        "inner_mm": 3
+      }
+    },
+    {
+      "type": "block",
+      "name": "遮挡片",
+      "defaults": {
+        "shape": "rectangle",
+        "width_mm": 12,
+        "height_mm": 12
+      }
+    },
+    {
+      "type": "lens",
+      "name": "实体透镜",
+      "defaults": {
+        "diameter_mm": 25,
+        "thickness_mm": 5,
+        "radius1_mm": 75,
+        "radius2_mm": -75,
+        "conic1": 0,
+        "conic2": 0,
+        "a4_1": 0,
+        "a6_1": 0,
+        "a8_1": 0,
+        "a10_1": 0,
+        "a4_2": 0,
+        "a6_2": 0,
+        "a8_2": 0,
+        "a10_2": 0,
+        "profile": "sphere",
+        "material": "bk7",
+        "index": 1.5,
+        "absorb_edge": true,
+        "wedge_x_deg": 0,
+        "wedge_y_deg": 0
+      }
+    },
+    {
+      "type": "plate",
+      "name": "平板 / 楔板",
+      "defaults": {
+        "diameter_mm": 25,
+        "thickness_mm": 5,
+        "material": "silica",
+        "index": 1.5,
+        "absorb_edge": false,
+        "wedge_x_deg": 0,
+        "wedge_y_deg": 0
+      }
+    },
+    {
+      "type": "prism",
+      "name": "三棱镜",
+      "defaults": {
+        "width_mm": 30,
+        "height_mm": 25,
+        "apex_deg": 60,
+        "material": "silica",
+        "index": 1.5
+      }
+    },
+    {
+      "type": "mirror",
+      "name": "反射镜",
+      "defaults": {
+        "shape": "circle",
+        "diameter_mm": 25,
+        "width_mm": 25,
+        "height_mm": 25,
+        "radius_mm": 0,
+        "conic": 0,
+        "a4": 0,
+        "a6": 0,
+        "a8": 0,
+        "a10": 0,
+        "profile": "sphere",
+        "reflectance": 1,
+        "reflection_phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "type": "splitter",
+      "name": "分光面",
+      "defaults": {
+        "shape": "rectangle",
+        "diameter_mm": 30,
+        "radius_mm": 0,
+        "conic": 0,
+        "a4": 0,
+        "a6": 0,
+        "a8": 0,
+        "a10": 0,
+        "profile": "sphere",
+        "width_mm": 30,
+        "height_mm": 30,
+        "reflectance": 0.5,
+        "transmittance": 0.5,
+        "reflection_phase_rad": 1.5707963267948966,
+        "transmission_phase_rad": 0
+      }
+    },
+    {
+      "type": "grating",
+      "name": "光栅",
+      "defaults": {
+        "width_mm": 25,
+        "height_mm": 25,
+        "grooves_mm": 600,
+        "order": 1,
+        "reflectance": 1,
+        "surface_mode": "flat",
+        "surface_coefficient_nm": 500,
+        "groove_angle_deg": 90,
+        "grating_mode": "reflection",
+        "transmittance": 1.0,
+        "index_before": 1.0,
+        "index_after": 1.0,
+        "material_before": "custom",
+        "material_after": "custom",
+        "coherent_grating": false,
+        "te_efficiency": 1.0,
+        "tm_efficiency": 1.0,
+        "te_phase_rad": 3.141592653589793,
+        "tm_phase_rad": 3.141592653589793
+      }
+    },
+    {
+      "type": "detector",
+      "name": "探测器",
+      "defaults": {
+        "width_mm": 25,
+        "height_mm": 25,
+        "pixels_x": 1024,
+        "pixels_y": 1024,
+        "absorb": true,
+        "shape": "rectangle"
+      }
+    },
+    {
+      "type": "thin_lens",
+      "name": "理想薄透镜",
+      "defaults": {
+        "diameter_mm": 25,
+        "focal_x_mm": 100,
+        "focal_y_mm": 100
+      }
+    },
+    {
+      "type": "mla",
+      "name": "理想微透镜阵列",
+      "defaults": {
+        "pitch_mm": 0.2,
+        "count_x": 60,
+        "count_y": 60,
+        "focal_x_mm": 22,
+        "focal_y_mm": 22
+      }
+    },
+    {
+      "type": "ideal_group",
+      "name": "理想无焦组",
+      "defaults": {
+        "width_mm": 30,
+        "height_mm": 30,
+        "length_mm": 100,
+        "mx": 2,
+        "my": 2
+      }
+    },
+    {
+      "type": "diffuser",
+      "name": "理想扩散片",
+      "defaults": {
+        "shape": "circle",
+        "diameter_mm": 25.4,
+        "width_mm": 25.4,
+        "height_mm": 25.4,
+        "distribution": "gaussian",
+        "sigma_x_deg": 0.5,
+        "sigma_y_deg": 0.5,
+        "cone_half_angle_deg": 1,
+        "samples": 64,
+        "seed": 12345,
+        "transmittance": 1
+      }
+    },
+    {
+      "type": "fp",
+      "name": "FP 透射响应",
+      "defaults": {
+        "shape": "circle",
+        "diameter_mm": 25.4,
+        "width_mm": 25.4,
+        "height_mm": 25.4,
+        "gap_mm": 0.934,
+        "gap_index": 1.0003,
+        "reflectivity": 0.88,
+        "phase_rad": 0,
+        "transmission_factor": 1,
+        "trace_reflection": false
+      }
+    }
+  ],
+  "materials": {
+    "custom": {
+      "name": "自定义恒定折射率",
+      "min_nm": 100,
+      "max_nm": 10000
+    },
+    "silica": {
+      "name": "熔石英 · Malitson 1965",
+      "min_nm": 210,
+      "max_nm": 3710,
+      "B": [
+        0.6961663,
+        0.4079426,
+        0.8974794
+      ],
+      "C": [
+        0.00467914825849,
+        0.013512063073959999,
+        97.93400253792099
+      ]
+    },
+    "caf2": {
+      "name": "CaF₂ · Malitson 1963",
+      "min_nm": 230,
+      "max_nm": 9700,
+      "B": [
+        0.5675888,
+        0.4710914,
+        3.8484723
+      ],
+      "C": [
+        0.002526429987596025,
+        0.010078332802810001,
+        1200.5559729216
+      ]
+    },
+    "bk7": {
+      "name": "SCHOTT N-BK7",
+      "min_nm": 300,
+      "max_nm": 2500,
+      "B": [
+        1.03961212,
+        0.231792344,
+        1.01046945
+      ],
+      "C": [
+        0.00600069867,
+        0.0200179144,
+        103.560653
+      ]
+    }
+  },
+  "source_defaults": {
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "kind": "finite",
+    "shape": "rectangle",
+    "width_mm": 10,
+    "height_mm": 10,
+    "divergence_x_mrad": 0,
+    "divergence_y_mrad": 0,
+    "samples_x": 13,
+    "samples_y": 9,
+    "lambda_nm": 550,
+    "span_pm": 0,
+    "wavelength_count": 1,
+    "spectrum_fwhm_pm": 100
+  },
+  "trace_defaults": {
+    "max_events": 48,
+    "max_distance_mm": 2000,
+    "min_relative_weight": 1e-06,
+    "max_paths": 60000,
+    "fresnel_split": true,
+    "ambient_index": 1
+  },
+  "examples": [
+    {
+      "id": "wavemeter",
+      "name": "波长监控 · US6317448B1"
+    },
+    {
+      "id": "singlet",
+      "name": "透镜与光阑"
+    },
+    {
+      "id": "prism",
+      "name": "实体棱镜色散"
+    },
+    {
+      "id": "fp_monitor",
+      "name": "FP 环纹"
+    },
+    {
+      "id": "fp_line",
+      "name": "FP 线阵"
+    },
+    {
+      "id": "asphere",
+      "name": "偶次非球面 · 多波长"
+    },
+    {
+      "id": "doe",
+      "name": "相位光栅 · 标量衍射"
+    },
+    {
+      "id": "ray_wave",
+      "name": "光阑与实体透镜 → 相位面 → 衍射"
+    }
+  ],
+  "trace_details": [
+    "summary",
+    "hits",
+    "full"
+  ],
+  "exports": [
+    "rays",
+    "hits",
+    "detectors",
+    "scan",
+    "field"
+  ],
+  "wave": {
+    "schema": "ope-wave-v1",
+    "methods": {
+      "asm": "角谱 ASM",
+      "blas": "带限角谱 BLAS",
+      "fresnel": "Fresnel 传递函数",
+      "fraunhofer": "Fraunhofer 远场"
+    },
+    "grid_max": 512,
+    "phase_formats": [
+      "CSV matrix",
+      "ope-phase-v1 JSON",
+      "explicit grayscale PNG mapping in Web"
+    ],
+    "wavefront": "explicit field or controlled first-pass coherent geometric pupil handoff",
+    "handoff": {
+      "mode": "geometric_pupil",
+      "grid_max": 256,
+      "geometry_required": true,
+      "types": [
+        "stop",
+        "block",
+        "lens",
+        "plate",
+        "detector"
+      ],
+      "source": "monochromatic collimated plane or Gaussian amplitude",
+      "return_to_rays": false
+    }
+  },
+  "notes": [
+    "与Web共用Bench追迹内核。",
+    "validate检查输入与几何配置，不表示光线已到达接收面。",
+    "FP为逐光线Airy功能响应；不求解一般相干衍射。"
+  ]
+}

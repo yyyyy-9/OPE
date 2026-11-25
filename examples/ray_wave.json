@@ -1,0 +1,184 @@
+{
+  "schema": "ope-v03",
+  "version": "0.9.1",
+  "scene": {
+    "schema": "ope-scene-v03",
+    "id": "ray_wave",
+    "name": "光阑与实体透镜 → 相位面 → 衍射",
+    "source": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "kind": "finite",
+      "shape": "rectangle",
+      "width_mm": 0.9,
+      "height_mm": 0.9,
+      "divergence_x_mrad": 0,
+      "divergence_y_mrad": 0,
+      "samples_x": 17,
+      "samples_y": 17,
+      "lambda_nm": 532,
+      "span_pm": 0,
+      "wavelength_count": 1,
+      "spectrum_fwhm_pm": 100
+    },
+    "settings": {
+      "max_events": 48,
+      "max_distance_mm": 80,
+      "min_relative_weight": 0.000001,
+      "max_paths": 60000,
+      "fresnel_split": false,
+      "ambient_index": 1
+    },
+    "components": [
+      {
+        "id": "stop",
+        "name": "入口圆孔",
+        "type": "stop",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          2
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "shape": "circle",
+          "width_mm": 3,
+          "height_mm": 3,
+          "opening_mm": 0.65,
+          "opening_width_mm": 5,
+          "opening_height_mm": 15,
+          "inner_mm": 3
+        }
+      },
+      {
+        "id": "lens",
+        "name": "实体双凸透镜",
+        "type": "lens",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "diameter_mm": 3,
+          "thickness_mm": 2,
+          "radius1_mm": 50,
+          "radius2_mm": -50,
+          "conic1": 0,
+          "conic2": 0,
+          "a4_1": 0,
+          "a6_1": 0,
+          "a8_1": 0,
+          "a10_1": 0,
+          "a4_2": 0,
+          "a6_2": 0,
+          "a8_2": 0,
+          "a10_2": 0,
+          "profile": "sphere",
+          "material": "custom",
+          "index": 1.5,
+          "absorb_edge": true
+        }
+      },
+      {
+        "id": "pupil",
+        "name": "相位面入口 / 几何终点",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          7.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "width_mm": 1.28,
+          "height_mm": 1.28,
+          "pixels_x": 128,
+          "pixels_y": 128,
+          "absorb": true
+        }
+      }
+    ],
+    "analysis": {
+      "detector_id": "pupil",
+      "scan_span_pm": 10,
+      "scan_samples": 161,
+      "scan_samples_x": 9,
+      "scan_samples_y": 5,
+      "instrument_fwhm_pm": 1
+    },
+    "metadata": {},
+    "display": {
+      "ray_colormap": "viridis"
+    },
+    "wave": {
+      "schema": "ope-wave-v1",
+      "name": "单向相干瞳面连接",
+      "lambda_nm": 532,
+      "index": 1,
+      "grid": {
+        "nx": 128,
+        "ny": 128,
+        "dx_mm": 0.01,
+        "dy_mm": 0.01
+      },
+      "source": {
+        "kind": "gaussian",
+        "waist_x_mm": 0.2,
+        "waist_y_mm": 0.2,
+        "tilt_x_mrad": 0,
+        "tilt_y_mrad": 0,
+        "power": 1,
+        "normalization": "unit_power"
+      },
+      "stages": [
+        {
+          "id": "phase",
+          "type": "grating",
+          "enabled": true,
+          "period_mm": 0.16,
+          "depth_rad": 1.2,
+          "axis": "x"
+        },
+        {
+          "id": "focus",
+          "type": "propagate",
+          "enabled": true,
+          "method": "blas",
+          "z_mm": 49,
+          "padding": 2,
+          "evanescent": "decay"
+        }
+      ],
+      "handoff": {
+        "mode": "geometric_pupil",
+        "target_id": "pupil",
+        "seed_samples": 17
+      }
+    }
+  }
+}

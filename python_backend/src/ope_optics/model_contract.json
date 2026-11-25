@@ -1,0 +1,629 @@
+{
+  "schema": "ope-physical-contract-v1",
+  "defaults": {
+    "element_position_mm": [
+      0,
+      0,
+      100
+    ],
+    "element_rotation_deg": [
+      0,
+      0,
+      0
+    ],
+    "interface": {
+      "geometry": {
+        "profile": "conic",
+        "radius_mm": 0,
+        "conic": 0,
+        "asphere": []
+      },
+      "aperture": {
+        "shape": "circle",
+        "width_mm": 25,
+        "height_mm": 25,
+        "inner_mm": 0
+      },
+      "interaction": {
+        "kind": "refract",
+        "phase_radius_mm": 1,
+        "phase_coeff_nm": [],
+        "grooves_mm": 600,
+        "order": 1,
+        "groove_angle_deg": 90,
+        "medium_before": "ambient",
+        "medium_after": "ambient",
+        "grating_mode": "reflection",
+        "diffraction_efficiency": 1.0
+      },
+      "detector": {
+        "pixels_x": 1024,
+        "pixels_y": 1
+      }
+    },
+    "glass_medium": {
+      "name": "默认玻璃",
+      "model": "bk7",
+      "index": 1.5
+    }
+  },
+  "numerics": {
+    "pupil_aim_tolerance_mm": 2e-09,
+    "pupil_aim_iterations": 12,
+    "pupil_jacobian_step_mm": 1e-05,
+    "scalar_image_na_limit": 0.3,
+    "pupil_phase_step_cycles": 0.5
+  },
+  "units": {
+    "length": "mm",
+    "wavelength": "nm",
+    "spectral_width": "pm",
+    "angle": "deg",
+    "opd": "nm"
+  },
+  "conversions": {
+    "nm_to_mm": 1e-06,
+    "mm_to_nm": 1000000.0,
+    "pm_to_nm": 0.001,
+    "mm_to_um": 1000
+  },
+  "units_description": {
+    "position": "全局毫米",
+    "rotation": "主动全局 Rx → Ry → Rz，角度制",
+    "source_divergence": "全角 mrad",
+    "asphere": "A2j 单位 mm^(1-2j)，径向偶次多项式",
+    "power": "相对输入光功率权重"
+  },
+  "labels": {
+    "position": "位置 / mm",
+    "rotation": "绕全局XYZ转角 / °",
+    "lambda_nm": "波长 / nm",
+    "span_pm": "波长取样范围 ± / pm",
+    "spectrum_fwhm_pm": "谱宽 FWHM / pm",
+    "width_mm": "宽度 / mm",
+    "height_mm": "高度 / mm",
+    "diameter_mm": "直径 / mm",
+    "samples_x": "u方向样本数",
+    "samples_y": "v方向样本数",
+    "divergence_x_mrad": "u方向发散全角 / mrad",
+    "divergence_y_mrad": "v方向发散全角 / mrad",
+    "wavelength_count": "波长样本数",
+    "kind": "光源类型",
+    "shape": "截面形状",
+    "enabled": "启用",
+    "name": "名称",
+    "focal_x_mm": "u方向焦距 / mm",
+    "focal_y_mm": "v方向焦距 / mm",
+    "radius_mm": "曲率半径 R / mm",
+    "radius1_mm": "前表面R / mm",
+    "radius2_mm": "后表面R / mm",
+    "conic": "圆锥系数 K",
+    "material": "材料",
+    "index": "折射率",
+    "thickness_mm": "厚度 / mm",
+    "opening_mm": "开口直径 / mm",
+    "opening_width_mm": "开口宽度 / mm",
+    "opening_height_mm": "开口高度 / mm",
+    "inner_mm": "内径 / mm",
+    "grooves_mm": "刻线密度 / lines/mm",
+    "order": "衍射级次",
+    "reflectance": "反射率",
+    "transmittance": "透射率",
+    "reflection_phase_rad": "反射相位 / rad",
+    "transmission_phase_rad": "透射相位 / rad",
+    "reflectivity": "FP内面反射率",
+    "gap_mm": "FP间隙 / mm",
+    "gap_index": "FP腔内折射率",
+    "phase_rad": "往返相位 / rad",
+    "trace_reflection": "继续追迹反射通道",
+    "transmission_factor": "额外透射通道因子",
+    "sigma_x_deg": "u方向散射σ / °",
+    "sigma_y_deg": "v方向散射σ / °",
+    "cone_half_angle_deg": "散射半角 / °",
+    "distribution": "角度分布",
+    "max_paths": "分支总数上限",
+    "max_events": "最大相遇数",
+    "fresnel_split": "Fresnel分支",
+    "max_distance_mm": "累计传播距离 / mm",
+    "min_relative_weight": "最低相对权重",
+    "ambient_index": "环境折射率",
+    "scan_span_pm": "扫描范围 ± / pm",
+    "scan_samples": "扫描点数",
+    "scan_samples_x": "扫描源u样本",
+    "scan_samples_y": "扫描源v样本",
+    "instrument_fwhm_pm": "仪器FWHM / pm",
+    "detector_id": "探测器ID",
+    "pixels_x": "u像元数",
+    "pixels_y": "v像元数",
+    "absorb": "接收后终止",
+    "absorb_edge": "侧面吸收",
+    "profile": "曲面截形",
+    "surface_mode": "附加高度",
+    "surface_coefficient_nm": "高度系数 / nm",
+    "pitch_mm": "微透镜节距 / mm",
+    "count_x": "u单元数",
+    "count_y": "v单元数",
+    "length_mm": "参考面间距 / mm",
+    "mx": "u倍率",
+    "my": "v倍率",
+    "apex_deg": "棱镜顶角 / °",
+    "seed": "抽样种子",
+    "samples": "散射样本数",
+    "asphere": "偶次非球面系数",
+    "groove_angle_deg": "槽向角 / °",
+    "n_before": "入射侧折射率",
+    "n_after": "出射侧折射率",
+    "phase_radius_mm": "相位归一化半径 / mm",
+    "phase_coeff_nm": "相位基系数 / nm",
+    "grid_size": "瞳网格",
+    "pupil_fraction": "瞳半径比例",
+    "rings": "采样环数",
+    "stop_id": "STOP 面",
+    "direction": "传播方向",
+    "sampling": "空间采样",
+    "cone_half_angle_rad": "点源锥半角 / rad",
+    "grating_mode": "光栅模式",
+    "diffraction_efficiency": "所选级次功率比例",
+    "coherent_grating": "声明偏振复振幅响应",
+    "te_efficiency": "TE (s) 级次效率",
+    "tm_efficiency": "TM (p) 级次效率",
+    "te_phase_rad": "TE (s) 相位 / rad",
+    "tm_phase_rad": "TM (p) 相位 / rad",
+    "medium_before_id": "入射侧材料",
+    "medium_after_id": "透射侧材料",
+    "virtual_propagation": "有符号虚传播",
+    "wedge_x_deg": "后表面Rx楔角 / °",
+    "wedge_y_deg": "后表面Ry楔角 / °"
+  },
+  "enums": {
+    "kind": {
+      "finite": "有限光束",
+      "point": "有限物点"
+    },
+    "shape": {
+      "circle": "圆形",
+      "ellipse": "椭圆",
+      "rectangle": "矩形",
+      "annular": "环形",
+      "unbounded": "无限"
+    },
+    "profile": {
+      "sphere": "旋转对称面",
+      "conic": "圆锥 / 偶次非球面",
+      "cylinder_u": "u 柱面",
+      "cylinder_v": "v 柱面",
+      "zernike": "Zernike 自由曲面",
+      "grid_sag": "实测网格面形 (Grid Sag)"
+    },
+    "distribution": {
+      "gaussian": "高斯角分布",
+      "uniform_cone": "均匀圆锥"
+    },
+    "sampling": {
+      "grid": "截面网格",
+      "hexapolar": "锥角六角环"
+    },
+    "surface_mode": {
+      "flat": "平面",
+      "cylinder": "柱向高度",
+      "astigmatism": "像散高度"
+    },
+    "method": {
+      "asm": "角谱 ASM",
+      "blas": "带限角谱 BLAS",
+      "fresnel": "菲涅耳",
+      "fraunhofer": "夫琅禾费"
+    },
+    "evanescent": {
+      "decay": "指数衰减",
+      "discard": "截除"
+    },
+    "source_shape": {
+      "circle": "圆形",
+      "ellipse": "椭圆",
+      "rectangle": "矩形"
+    },
+    "grating_mode": {
+      "reflection": "反射",
+      "transmission": "透射"
+    },
+    "field_type": {
+      "object_height": "物高 / mm",
+      "angle": "视场角 / °"
+    }
+  },
+  "interactions": {
+    "refract": "折射",
+    "mirror": "反射",
+    "grating": "光栅衍射",
+    "phase": "相位面",
+    "stop": "光阑",
+    "block": "遮挡",
+    "detector": "探测面",
+    "plane": "透明参考面",
+    "reference": "虚参考面"
+  },
+  "phase_modes": [
+    "x",
+    "y",
+    "2r²−1",
+    "x²−y²",
+    "2xy",
+    "(3r²−2)x",
+    "(3r²−2)y",
+    "6r⁴−6r²+1"
+  ],
+  "geometry_labels": {
+    "plane": "平面",
+    "sphere": "球面 / 曲率",
+    "asphere": "偶次非球面"
+  },
+  "limits": {
+    "elements": 150,
+    "fields": 9,
+    "wavelengths": 7,
+    "display_paths": 360,
+    "undo": 80,
+    "result_cache": 12
+  },
+  "$defs": {
+    "PhysicalElement": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "position_mm": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number"
+          }
+        },
+        "rotation_deg": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number"
+          }
+        },
+        "parameters": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "type",
+        "enabled",
+        "position_mm",
+        "rotation_deg",
+        "parameters"
+      ],
+      "additionalProperties": false
+    },
+    "OpticalModel": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "ope-optical-model-v1"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "sequential",
+            "nonsequential"
+          ]
+        },
+        "units": {
+          "type": "object",
+          "properties": {
+            "length": {
+              "const": "mm"
+            },
+            "wavelength": {
+              "const": "nm"
+            },
+            "spectral_width": {
+              "const": "pm"
+            },
+            "angle": {
+              "const": "deg"
+            },
+            "opd": {
+              "const": "nm"
+            }
+          },
+          "required": [
+            "length",
+            "wavelength",
+            "spectral_width",
+            "angle",
+            "opd"
+          ],
+          "additionalProperties": false
+        },
+        "environment": {
+          "type": "object",
+          "required": [
+            "medium_id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "medium_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "illumination": {
+          "type": "object"
+        },
+        "elements": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 150,
+          "items": {
+            "$ref": "#/$defs/PhysicalElement"
+          }
+        },
+        "tracing": {
+          "type": "object"
+        },
+        "analysis": {
+          "type": "object"
+        },
+        "metadata": {
+          "type": "object"
+        },
+        "wave": {
+          "type": "object"
+        },
+        "media": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Medium"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "name",
+        "mode",
+        "units",
+        "environment",
+        "illumination",
+        "elements",
+        "tracing",
+        "analysis",
+        "metadata",
+        "media"
+      ],
+      "additionalProperties": false
+    },
+    "Medium": {
+      "type": "object",
+      "required": [
+        "name",
+        "model",
+        "index"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string",
+          "enum": [
+            "constant",
+            "bk7",
+            "silica",
+            "caf2",
+            "tabulated",
+            "birefringent",
+            "grin"
+          ]
+        },
+        "samples": {
+          "type": "array", "minItems": 1, "maxItems": 1024,
+          "items": {"type": "object", "required": ["wavelength_nm", "index"], "additionalProperties": false, "properties": {
+            "wavelength_nm": {"type": "number", "exclusiveMinimum": 0},
+            "index": {"type": "number", "exclusiveMinimum": 0, "maximum": 4}
+          }}
+        },
+        "no": {"type": "number", "exclusiveMinimum": 0, "maximum": 4},
+        "ne": {"type": "number", "exclusiveMinimum": 0, "maximum": 4},
+        "no_samples": {"type": "array"},
+        "ne_samples": {"type": "array"},
+        "optic_axis": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "number"}},
+        "optic_axis_frame": {"type": "string", "enum": ["local", "global"]},
+        "grin_profile": {"type": "object"},
+        "zemax_material": {"type": "object"},
+        "index": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 4
+        }
+      }
+    },
+    "OpticalProject": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "ope-optical-project-v1"
+        },
+        "name": {
+          "type": "string"
+        },
+        "active_model_id": {
+          "type": "string"
+        },
+        "models": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/OpticalModel"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "name",
+        "active_model_id",
+        "models"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "materials": {
+    "constant": "常数折射率",
+    "bk7": "N-BK7",
+    "silica": "熔融石英",
+    "caf2": "CaF₂",
+    "tabulated": "波长－折射率表",
+    "birefringent": "双折射晶体 (o/e)",
+    "grin": "梯度折射率 / 热透镜 (GRIN)"
+  },
+  "surface_presets": {
+    "refract_sphere": {
+      "name": "球面折射面",
+      "interaction": "refract",
+      "geometry": "sphere"
+    },
+    "refract_asphere": {
+      "name": "偶次非球面折射面",
+      "interaction": "refract",
+      "geometry": "asphere"
+    },
+    "refract_plane": {
+      "name": "平面折射面",
+      "interaction": "refract",
+      "geometry": "plane"
+    },
+    "mirror_sphere": {
+      "name": "球面反射面",
+      "interaction": "mirror",
+      "geometry": "sphere"
+    },
+    "mirror_asphere": {
+      "name": "偶次非球面反射面",
+      "interaction": "mirror",
+      "geometry": "asphere"
+    },
+    "mirror_plane": {
+      "name": "平面反射面",
+      "interaction": "mirror",
+      "geometry": "plane"
+    },
+    "reflection_grating": {
+      "name": "反射光栅",
+      "interaction": "grating",
+      "geometry": "plane",
+      "grating_mode": "reflection"
+    },
+    "transmission_grating": {
+      "name": "透射光栅",
+      "interaction": "grating",
+      "geometry": "plane",
+      "grating_mode": "transmission"
+    },
+    "phase": {
+      "name": "相位面",
+      "interaction": "phase",
+      "geometry": "plane"
+    },
+    "stop": {
+      "name": "光阑 / 狭缝",
+      "interaction": "stop",
+      "geometry": "plane"
+    },
+    "detector": {
+      "name": "探测面",
+      "interaction": "detector",
+      "geometry": "plane"
+    },
+    "plane": {
+      "name": "透过面",
+      "interaction": "plane",
+      "geometry": "plane"
+    },
+    "reference": {
+      "name": "虚参考面",
+      "interaction": "reference",
+      "geometry": "plane"
+    },
+    "block": {
+      "name": "吸收 / 遮挡面",
+      "interaction": "block",
+      "geometry": "plane"
+    },
+    "refract_cylinder_u": {
+      "name": "u向柱面折射面",
+      "interaction": "refract",
+      "geometry": "cylinder_u"
+    },
+    "refract_cylinder_v": {
+      "name": "v向柱面折射面",
+      "interaction": "refract",
+      "geometry": "cylinder_v"
+    },
+    "mirror_cylinder_u": {
+      "name": "u向柱面反射面",
+      "interaction": "mirror",
+      "geometry": "cylinder_u"
+    },
+    "mirror_cylinder_v": {
+      "name": "v向柱面反射面",
+      "interaction": "mirror",
+      "geometry": "cylinder_v"
+    },
+    "refract_zernike": {
+      "name": "Zernike自由曲面折射面",
+      "interaction": "refract",
+      "geometry": "zernike"
+    },
+    "mirror_zernike": {
+      "name": "Zernike自由曲面反射面",
+      "interaction": "mirror",
+      "geometry": "zernike"
+    },
+    "refract_grid_sag": {
+      "name": "网格面形折射面 (Grid Sag)",
+      "interaction": "refract",
+      "geometry": "grid_sag"
+    },
+    "mirror_grid_sag": {
+      "name": "网格面形反射面 (Grid Sag)",
+      "interaction": "mirror",
+      "geometry": "grid_sag"
+    }
+  },
+  "receipt": {
+    "interaction": "detector",
+    "terminal_states": [
+      "received",
+      "detected"
+    ],
+    "meaning": "An accepted detector interaction on the actual path; terminal state alone is insufficient for nonabsorbing receivers."
+  }
+}

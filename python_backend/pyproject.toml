@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ope-optics"
+version = "0.7.2"
+description = "Shared CPU sequential/nonsequential optics, scalar fields and differentiable phase optimization"
+requires-python = ">=3.11"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE", "COPYRIGHT", "RIGHTS.json", "THIRD_PARTY_NOTICES.md"]
+authors = [{name = "yyyyy-9"}]
+readme = "README.md"
+dependencies = ["numpy>=2.0,<3", "scipy>=1.14,<2"]
+
+[project.optional-dependencies]
+autograd = ["torch==2.10.0+cpu"]
+
+[project.scripts]
+ope-optics = "ope_optics.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ope_optics = ["*.cs","*.json"]

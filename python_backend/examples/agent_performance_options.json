@@ -1,0 +1,5 @@
+{
+  "grid_size": 17,
+  "fft_size": 128,
+  "pupil_fraction": 0.95
+}

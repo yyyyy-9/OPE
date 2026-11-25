@@ -1,0 +1,267 @@
+{
+  "schema": "ope-optical-model-v1",
+  "id": "refractive-demo",
+  "name": "多视场折射成像",
+  "units": {
+    "length": "mm",
+    "wavelength": "nm",
+    "spectral_width": "pm",
+    "angle": "deg",
+    "opd": "nm"
+  },
+  "mode": "sequential",
+  "environment": {
+    "medium_id": "ambient"
+  },
+  "media": {
+    "ambient": {
+      "name": "环境介质",
+      "model": "constant",
+      "index": 1.0
+    },
+    "medium_front": {
+      "name": "N-BK7",
+      "model": "bk7",
+      "index": 1.5185
+    }
+  },
+  "illumination": {
+    "position": [
+      0.0,
+      0.0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "kind": "point",
+    "shape": "rectangle",
+    "width_mm": 10,
+    "height_mm": 10,
+    "divergence_x_mrad": 0,
+    "divergence_y_mrad": 0,
+    "samples_x": 13,
+    "samples_y": 9,
+    "lambda_nm": 550.0,
+    "span_pm": 0,
+    "wavelength_count": 1,
+    "spectrum_fwhm_pm": 100,
+    "sampling": "hexapolar",
+    "rings": 6,
+    "cone_half_angle_rad": 0.04,
+    "wavelengths_nm": [
+      486.13,
+      550.0,
+      656.27
+    ],
+    "fields": [
+      {
+        "id": "field_0",
+        "offset_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tilt_deg": [
+          0.0,
+          0.0
+        ],
+        "weight": 1.0
+      },
+      {
+        "id": "field_1",
+        "offset_mm": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "tilt_deg": [
+          0.0,
+          0.0
+        ],
+        "weight": 1.0
+      },
+      {
+        "id": "field_2",
+        "offset_mm": [
+          0.0,
+          2.0,
+          0.0
+        ],
+        "tilt_deg": [
+          0.0,
+          0.0
+        ],
+        "weight": 1.0
+      }
+    ],
+    "wavelength_weights": [
+      1.0,
+      1.0,
+      1.0
+    ]
+  },
+  "elements": [
+    {
+      "id": "front",
+      "name": "front",
+      "type": "interface",
+      "enabled": true,
+      "position_mm": [
+        0,
+        0,
+        150
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "parameters": {
+        "geometry": {
+          "profile": "conic",
+          "radius_mm": 75,
+          "conic": 0.0,
+          "asphere": []
+        },
+        "aperture": {
+          "shape": "circle",
+          "width_mm": 8.0,
+          "height_mm": 8.0,
+          "inner_mm": 0.0
+        },
+        "interaction": {
+          "kind": "refract",
+          "phase_radius_mm": 1.0,
+          "phase_coeff_nm": [],
+          "grooves_mm": 600.0,
+          "order": 1,
+          "groove_angle_deg": 90.0,
+          "medium_before": "ambient",
+          "medium_after": "medium_front"
+        },
+        "detector": {
+          "pixels_x": 1024,
+          "pixels_y": 1
+        }
+      }
+    },
+    {
+      "id": "back",
+      "name": "back",
+      "type": "interface",
+      "enabled": true,
+      "position_mm": [
+        0,
+        0,
+        155
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "parameters": {
+        "geometry": {
+          "profile": "conic",
+          "radius_mm": -75,
+          "conic": 0.0,
+          "asphere": []
+        },
+        "aperture": {
+          "shape": "circle",
+          "width_mm": 8.0,
+          "height_mm": 8.0,
+          "inner_mm": 0.0
+        },
+        "interaction": {
+          "kind": "refract",
+          "phase_radius_mm": 1.0,
+          "phase_coeff_nm": [],
+          "grooves_mm": 600.0,
+          "order": 1,
+          "groove_angle_deg": 90.0,
+          "medium_before": "medium_front",
+          "medium_after": "ambient"
+        },
+        "detector": {
+          "pixels_x": 1024,
+          "pixels_y": 1
+        }
+      }
+    },
+    {
+      "id": "detector",
+      "name": "detector",
+      "type": "interface",
+      "enabled": true,
+      "position_mm": [
+        0,
+        0,
+        294.1212846506925
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "parameters": {
+        "geometry": {
+          "profile": "conic",
+          "radius_mm": 0.0,
+          "conic": 0.0,
+          "asphere": []
+        },
+        "aperture": {
+          "shape": "circle",
+          "width_mm": 25,
+          "height_mm": 25,
+          "inner_mm": 0.0
+        },
+        "interaction": {
+          "kind": "detector",
+          "phase_radius_mm": 1.0,
+          "phase_coeff_nm": [],
+          "grooves_mm": 600.0,
+          "order": 1,
+          "groove_angle_deg": 90.0,
+          "medium_before": "ambient",
+          "medium_after": "ambient"
+        },
+        "detector": {
+          "pixels_x": 1024,
+          "pixels_y": 1
+        }
+      }
+    }
+  ],
+  "tracing": {
+    "max_events": 48,
+    "max_distance_mm": 2000,
+    "min_relative_weight": 1e-06,
+    "max_paths": 60000,
+    "fresnel_split": true,
+    "ambient_index": 1
+  },
+  "analysis": {
+    "field_y_mm": [
+      0,
+      2,
+      4
+    ],
+    "object_z_mm": 0,
+    "object_cone_rad": 0.06,
+    "grid_size": 17,
+    "rings": 6,
+    "pupil_fraction": 0.95,
+    "performance_options": {
+      "grid_size": 33
+    }
+  },
+  "metadata": {
+    "schema": "ope-sequential-document-v1",
+    "example_scope": "Finite-object refractive demonstration; fixed image plane chosen at nominal on-axis geometric best focus; no automatic refocus during analysis."
+  }
+}

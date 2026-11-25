@@ -1,0 +1,114 @@
+{
+  "grating": {
+    "schema": "ope-wave-v1",
+    "name": "正弦相位光栅 · 532 nm",
+    "lambda_nm": 532,
+    "index": 1,
+    "grid": {
+      "nx": 256,
+      "ny": 256,
+      "dx_mm": 0.0025,
+      "dy_mm": 0.0025
+    },
+    "source": {
+      "kind": "gaussian",
+      "waist_x_mm": 0.1,
+      "waist_y_mm": 0.1,
+      "tilt_x_mrad": 0,
+      "tilt_y_mrad": 0,
+      "power": 1,
+      "normalization": "unit_power"
+    },
+    "stages": [
+      {
+        "id": "phase",
+        "type": "grating",
+        "enabled": true,
+        "period_mm": 0.04,
+        "depth_rad": 1.2,
+        "axis": "x"
+      },
+      {
+        "id": "free",
+        "type": "propagate",
+        "enabled": true,
+        "method": "fraunhofer",
+        "z_mm": 1000,
+        "padding": 2,
+        "evanescent": "decay"
+      }
+    ]
+  },
+  "gaussian": {
+    "schema": "ope-wave-v1",
+    "name": "Gaussian 自由传播",
+    "lambda_nm": 532,
+    "index": 1,
+    "grid": {
+      "nx": 128,
+      "ny": 128,
+      "dx_mm": 0.005,
+      "dy_mm": 0.005
+    },
+    "source": {
+      "kind": "gaussian",
+      "waist_x_mm": 0.1,
+      "waist_y_mm": 0.1,
+      "tilt_x_mrad": 0,
+      "tilt_y_mrad": 0,
+      "power": 1,
+      "normalization": "unit_power"
+    },
+    "stages": [
+      {
+        "id": "free",
+        "type": "propagate",
+        "enabled": true,
+        "method": "blas",
+        "z_mm": 50,
+        "padding": 2,
+        "evanescent": "decay"
+      }
+    ]
+  },
+  "aperture": {
+    "schema": "ope-wave-v1",
+    "name": "圆孔衍射",
+    "lambda_nm": 532,
+    "index": 1,
+    "grid": {
+      "nx": 128,
+      "ny": 128,
+      "dx_mm": 0.005,
+      "dy_mm": 0.005
+    },
+    "source": {
+      "kind": "plane",
+      "waist_x_mm": 0.1,
+      "waist_y_mm": 0.1,
+      "tilt_x_mrad": 0,
+      "tilt_y_mrad": 0,
+      "power": 1,
+      "normalization": "unit_power"
+    },
+    "stages": [
+      {
+        "id": "stop",
+        "type": "aperture",
+        "enabled": true,
+        "shape": "circle",
+        "width_mm": 0.2,
+        "height_mm": 0.2
+      },
+      {
+        "id": "free",
+        "type": "propagate",
+        "enabled": true,
+        "method": "fraunhofer",
+        "z_mm": 1000,
+        "padding": 2,
+        "evanescent": "decay"
+      }
+    ]
+  }
+}

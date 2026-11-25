@@ -1,0 +1,22 @@
+{
+  "version": "r161",
+  "adaptation": "ESM wrappers to local classic scripts; no optical model imported",
+  "sources": {
+    "build/three.module.min.js": {
+      "url": "https://raw.githubusercontent.com/mrdoob/three.js/r161/build/three.module.min.js",
+      "sha256": "8da856fd9ddfe38fdb286da04bc1d85f3bf108bf083e0eac71cd276ec6674030"
+    },
+    "examples/jsm/controls/OrbitControls.js": {
+      "url": "https://raw.githubusercontent.com/mrdoob/three.js/r161/examples/jsm/controls/OrbitControls.js",
+      "sha256": "471672386f759e4348da366831215c1b96b4f2c5aa31269d29a0258b98f9995e"
+    },
+    "examples/jsm/controls/TransformControls.js": {
+      "url": "https://raw.githubusercontent.com/mrdoob/three.js/r161/examples/jsm/controls/TransformControls.js",
+      "sha256": "487861c18e017a6c69cc302827c6f506993f05dafce220da0bad095d6fe5808d"
+    },
+    "LICENSE": {
+      "url": "https://raw.githubusercontent.com/mrdoob/three.js/r161/LICENSE",
+      "sha256": "4c40a1ef62450b857c3b2aaf294936304cd552d965fbcd9d32d4c5bcf4ba4454"
+    }
+  }
+}

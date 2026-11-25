@@ -1,0 +1,5 @@
+# Source, synthetic fixtures, prebuilt UI assets, and manifests keep deterministic bytes.
+* -text
+*.png binary
+*.npz binary
+*.zmx binary

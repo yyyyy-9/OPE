@@ -1,0 +1,299 @@
+{
+  "schema": "ope-optical-model-v1",
+  "id": "agent_singlet",
+  "name": "agent_singlet",
+  "units": {
+    "length": "mm",
+    "wavelength": "nm",
+    "spectral_width": "pm",
+    "angle": "deg",
+    "opd": "nm"
+  },
+  "mode": "sequential",
+  "environment": {
+    "medium_id": "ambient"
+  },
+  "media": {
+    "ambient": {
+      "name": "空气示意 n=1",
+      "model": "constant",
+      "index": 1.0
+    },
+    "glass": {
+      "name": "常数玻璃 n=1.5 @550 nm",
+      "model": "constant",
+      "index": 1.5
+    }
+  },
+  "illumination": {
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "kind": "point",
+    "shape": "rectangle",
+    "width_mm": 10,
+    "height_mm": 10,
+    "divergence_x_mrad": 0,
+    "divergence_y_mrad": 0,
+    "samples_x": 13,
+    "samples_y": 9,
+    "lambda_nm": 550.0,
+    "span_pm": 0,
+    "wavelength_count": 1,
+    "spectrum_fwhm_pm": 100,
+    "field_type": "object_height",
+    "sampling": "hexapolar",
+    "rings": 6,
+    "cone_half_angle_rad": 0.04,
+    "wavelengths_nm": [
+      550.0
+    ],
+    "wavelength_weights": [
+      1.0
+    ],
+    "fields": [
+      {
+        "id": "axis",
+        "offset_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tilt_deg": [
+          0.0,
+          0.0
+        ],
+        "weight": 1.0,
+        "name": "轴上物点"
+      },
+      {
+        "id": "height_2mm",
+        "offset_mm": [
+          0.0,
+          2.0,
+          0.0
+        ],
+        "tilt_deg": [
+          0.0,
+          0.0
+        ],
+        "weight": 1.0,
+        "name": "Y物高2 mm"
+      }
+    ]
+  },
+  "elements": [
+    {
+      "id": "STOP",
+      "name": "STOP",
+      "type": "interface",
+      "enabled": true,
+      "position_mm": [
+        0.0,
+        0.0,
+        140.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "parameters": {
+        "geometry": {
+          "profile": "conic",
+          "radius_mm": 0.0,
+          "conic": 0,
+          "asphere": []
+        },
+        "aperture": {
+          "shape": "circle",
+          "width_mm": 10.0,
+          "height_mm": 10.0,
+          "inner_mm": 0
+        },
+        "interaction": {
+          "kind": "stop",
+          "phase_radius_mm": 1,
+          "phase_coeff_nm": [],
+          "grooves_mm": 600,
+          "order": 1,
+          "groove_angle_deg": 90,
+          "medium_before": "ambient",
+          "medium_after": "ambient",
+          "grating_mode": "reflection",
+          "diffraction_efficiency": 1.0
+        },
+        "detector": {
+          "pixels_x": 1024,
+          "pixels_y": 1
+        }
+      }
+    },
+    {
+      "id": "L1_front",
+      "name": "L1_front",
+      "type": "interface",
+      "enabled": true,
+      "position_mm": [
+        0.0,
+        0.0,
+        150.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "parameters": {
+        "geometry": {
+          "profile": "conic",
+          "radius_mm": 75.0,
+          "conic": 0,
+          "asphere": []
+        },
+        "aperture": {
+          "shape": "circle",
+          "width_mm": 25.0,
+          "height_mm": 25.0,
+          "inner_mm": 0
+        },
+        "interaction": {
+          "kind": "refract",
+          "phase_radius_mm": 1,
+          "phase_coeff_nm": [],
+          "grooves_mm": 600,
+          "order": 1,
+          "groove_angle_deg": 90,
+          "medium_before": "ambient",
+          "medium_after": "glass",
+          "grating_mode": "reflection",
+          "diffraction_efficiency": 1.0
+        },
+        "detector": {
+          "pixels_x": 1024,
+          "pixels_y": 1
+        }
+      }
+    },
+    {
+      "id": "L1_back",
+      "name": "L1_back",
+      "type": "interface",
+      "enabled": true,
+      "position_mm": [
+        0.0,
+        0.0,
+        155.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "parameters": {
+        "geometry": {
+          "profile": "conic",
+          "radius_mm": -75.0,
+          "conic": 0,
+          "asphere": []
+        },
+        "aperture": {
+          "shape": "circle",
+          "width_mm": 25.0,
+          "height_mm": 25.0,
+          "inner_mm": 0
+        },
+        "interaction": {
+          "kind": "refract",
+          "phase_radius_mm": 1,
+          "phase_coeff_nm": [],
+          "grooves_mm": 600,
+          "order": 1,
+          "groove_angle_deg": 90,
+          "medium_before": "glass",
+          "medium_after": "ambient",
+          "grating_mode": "reflection",
+          "diffraction_efficiency": 1.0
+        },
+        "detector": {
+          "pixels_x": 1024,
+          "pixels_y": 1
+        }
+      }
+    },
+    {
+      "id": "CCD",
+      "name": "CCD",
+      "type": "interface",
+      "enabled": true,
+      "position_mm": [
+        0.0,
+        0.0,
+        300.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "parameters": {
+        "geometry": {
+          "profile": "conic",
+          "radius_mm": 0.0,
+          "conic": 0,
+          "asphere": []
+        },
+        "aperture": {
+          "shape": "circle",
+          "width_mm": 20.0,
+          "height_mm": 20.0,
+          "inner_mm": 0
+        },
+        "interaction": {
+          "kind": "detector",
+          "phase_radius_mm": 1,
+          "phase_coeff_nm": [],
+          "grooves_mm": 600,
+          "order": 1,
+          "groove_angle_deg": 90,
+          "medium_before": "ambient",
+          "medium_after": "ambient",
+          "grating_mode": "reflection",
+          "diffraction_efficiency": 1.0
+        },
+        "detector": {
+          "pixels_x": 1024,
+          "pixels_y": 1
+        }
+      }
+    }
+  ],
+  "tracing": {
+    "max_events": 48,
+    "max_distance_mm": 2000,
+    "min_relative_weight": 1e-06,
+    "max_paths": 60000,
+    "fresnel_split": true
+  },
+  "analysis": {
+    "detector_id": "CCD",
+    "scan_span_pm": 10,
+    "scan_samples": 161,
+    "scan_samples_x": 9,
+    "scan_samples_y": 5,
+    "instrument_fwhm_pm": 1,
+    "stop_id": "STOP",
+    "object_z_mm": 0.0,
+    "object_cone_rad": 0.04
+  },
+  "metadata": {
+    "purpose": "CLI modeling tutorial; educational parameters, not a manufactured lens prescription"
+  }
+}

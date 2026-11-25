@@ -1,0 +1,101 @@
+{
+  "schema": "ope-v03",
+  "version": "0.9.1",
+  "scene": {
+    "schema": "ope-scene-v03",
+    "id": "prism",
+    "name": "棱镜色散",
+    "source": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "kind": "finite",
+      "shape": "rectangle",
+      "width_mm": 4,
+      "height_mm": 4,
+      "divergence_x_mrad": 0,
+      "divergence_y_mrad": 0,
+      "samples_x": 13,
+      "samples_y": 9,
+      "lambda_nm": 550,
+      "span_pm": 100000,
+      "wavelength_count": 5,
+      "spectrum_fwhm_pm": 200000
+    },
+    "settings": {
+      "max_events": 48,
+      "max_distance_mm": 2000,
+      "min_relative_weight": 0.000001,
+      "max_paths": 60000,
+      "fresnel_split": true,
+      "ambient_index": 1
+    },
+    "components": [
+      {
+        "id": "prism",
+        "name": "三棱镜",
+        "type": "prism",
+        "enabled": true,
+        "position": [
+          0,
+          0,
+          100
+        ],
+        "rotation": [
+          0,
+          30,
+          0
+        ],
+        "params": {
+          "width_mm": 30,
+          "height_mm": 25,
+          "apex_deg": 60,
+          "material": "silica",
+          "index": 1.5
+        }
+      },
+      {
+        "id": "detector",
+        "name": "探测器",
+        "type": "detector",
+        "enabled": true,
+        "position": [
+          80,
+          0,
+          220
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "params": {
+          "width_mm": 200,
+          "height_mm": 80,
+          "pixels_x": 1024,
+          "pixels_y": 1024,
+          "absorb": true
+        }
+      }
+    ],
+    "analysis": {
+      "detector_id": "detector",
+      "scan_span_pm": 10,
+      "scan_samples": 161,
+      "scan_samples_x": 9,
+      "scan_samples_y": 5,
+      "instrument_fwhm_pm": 1
+    },
+    "metadata": {},
+    "display": {
+      "ray_colormap": "viridis"
+    }
+  }
+}

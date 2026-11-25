@@ -1,0 +1,75 @@
+{
+  "name": "OPE obsidian slate",
+  "colors": {
+    "background": "#090d14",
+    "panel": "#111824",
+    "panelRaised": "#182231",
+    "input": "#0d131e",
+    "line": "#263447",
+    "lineSoft": "#1b2535",
+    "text": "#e6edf7",
+    "muted": "#8fa3ba",
+    "faint": "#60748c",
+    "accent": "#60a5fa",
+    "accentSoft": "#1b3358",
+    "selection": "#5eead4",
+    "warning": "#f5b864",
+    "error": "#f87171",
+    "success": "#4ade80",
+    "grid": "#1a2536",
+    "surface": "#a8c1d6",
+    "glass": "#5ec2c6",
+    "glassEdge": "#4e8a94",
+    "reference": "#c09be0",
+    "lostRay": "#ad8298",
+    "light": "#ffffff"
+  },
+  "layout": {
+    "leftWidth": 284,
+    "rightWidth": 420,
+    "dockHeight": 280,
+    "minLeft": 228,
+    "minRight": 310,
+    "minDock": 185,
+    "maxSideFraction": 0.42,
+    "maxDockFraction": 0.65
+  },
+  "graphics": {
+    "surfaceOpacity": 0.24,
+    "glassOpacity": 0.16,
+    "rayOpacity": 0.78,
+    "lostRayOpacity": 0.2,
+    "pickPixels": 9,
+    "selectedOpacity": 0.48,
+    "colorRange": [
+      0.12,
+      0.88
+    ]
+  },
+  "interaction": {
+    "dragThresholdPixels": 4,
+    "wheelScale": 0.001,
+    "maxWheelExponent": 0.3,
+    "twoDHint": "单击选面 · 拖动/中键平移 · 滚轮缩放",
+    "threeDHint": "单击选面 · 左键旋转 · 中键/Shift+左键平移 · 滚轮缩放"
+  },
+  "charts": {
+    "width": 560,
+    "plotHeight": 260,
+    "marginLeft": 78,
+    "marginRight": 22,
+    "marginTop": 20,
+    "tickCount": 4,
+    "fontSize": 16,
+    "lineWidth": 1.8,
+    "scatterRadius": 1.8,
+    "legendLineHeight": 20,
+    "legendKeyWidth": 20,
+    "legendGap": 14,
+    "rasterPixels": 384
+  },
+  "fonts": {
+    "ui": "Segoe UI, Microsoft YaHei, sans-serif",
+    "mono": "Cascadia Mono, Consolas, monospace"
+  }
+}

@@ -1,0 +1,16 @@
+Optical Path Explorer
+Copyright (C) 2026 yyyyy-9
+https://github.com/yyyyy-9
+
+Project-owned code, documentation, and synthetic examples are free software:
+you can redistribute them and/or modify them under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See LICENSE for the full GNU General Public License.
+
+Third-party components retain their own copyrights and licenses. See
+THIRD_PARTY_NOTICES.md and RIGHTS.json. User optical models and external
+prescriptions processed with this software are not relicensed by this notice.

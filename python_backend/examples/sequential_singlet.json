@@ -1,0 +1,73 @@
+{
+  "schema": "ope-sequential-document-v1",
+  "name": "有限共轭透镜",
+  "system": {
+    "schema_version": "ope-sequential-v1",
+    "surfaces": [
+      {
+        "id": "front",
+        "kind": "refract",
+        "origin_mm": [
+          0,
+          0,
+          150
+        ],
+        "radius_mm": 75,
+        "n_before": 1,
+        "n_after": 1.5,
+        "aperture": {
+          "shape": "circle",
+          "width_mm": 25,
+          "height_mm": 25
+        }
+      },
+      {
+        "id": "back",
+        "kind": "refract",
+        "origin_mm": [
+          0,
+          0,
+          155
+        ],
+        "radius_mm": -75,
+        "n_before": 1.5,
+        "n_after": 1,
+        "aperture": {
+          "shape": "circle",
+          "width_mm": 25,
+          "height_mm": 25
+        }
+      },
+      {
+        "id": "detector",
+        "kind": "detector",
+        "origin_mm": [
+          0,
+          0,
+          300
+        ],
+        "n_before": 1,
+        "n_after": 1,
+        "aperture": {
+          "shape": "circle",
+          "width_mm": 25,
+          "height_mm": 25
+        }
+      }
+    ],
+    "wavelength_nm": 550,
+    "input_index": 1
+  },
+  "analysis": {
+    "field_y_mm": [
+      0,
+      2,
+      4
+    ],
+    "object_z_mm": 0,
+    "object_cone_rad": 0.06,
+    "grid_size": 17,
+    "rings": 6,
+    "pupil_fraction": 0.95
+  }
+}
