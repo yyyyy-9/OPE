@@ -97,11 +97,17 @@ class WorkspacePolicy:
 
     def _is_within(self, resolved: Path, roots: tuple[Path, ...]) -> bool:
         for root in roots:
-            try:
-                if resolved.is_relative_to(root):
-                    return True
-            except Exception:
-                continue
+            if resolved.is_relative_to(root):
+                return True
+            if os.name == 'nt':
+                # Existing Windows directories can have both long and 8.3 names.
+                # Compare ancestor identities, including for not-yet-created outputs.
+                for ancestor in (resolved, *resolved.parents):
+                    try:
+                        if ancestor.samefile(root):
+                            return True
+                    except OSError:
+                        continue
         return False
 
     def resolve_read(self, raw_path: str | Path) -> Path:

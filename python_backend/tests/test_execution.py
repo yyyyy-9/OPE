@@ -32,7 +32,7 @@ class ExecutionTests(unittest.TestCase):
             with self.subTest(bad=bad),self.assertRaises(ValueError):options('compensate',bad)
 
     def test_shared_shape_validation(self):
-        d=json.loads((ROOT/'python_backend/examples/sequential_singlet.json').read_text());validate(d,'sequentialDocument')
+        d=json.loads((ROOT/'python_backend/examples/sequential_singlet.json').read_text(encoding='utf-8'));validate(d,'sequentialDocument')
         d['system']['surfaces'][0]['rotation_deg']=['0',0,0]
         with self.assertRaises(ValueError):validate(d,'sequentialDocument')
 
@@ -42,7 +42,7 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(json.loads(p.stdout)['status'],'PASS')
 
     def test_completion_is_separate_from_gradient_convergence(self):
-        d=json.loads((ROOT/'python_backend/examples/sequential_singlet.json').read_text());d['analysis'].update(grid_size=5,rings=1)
+        d=json.loads((ROOT/'python_backend/examples/sequential_singlet.json').read_text(encoding='utf-8'));d['analysis'].update(grid_size=5,rings=1)
         for method in ('torch-lbfgs','scipy-lbfgs'):
             with self.subTest(method=method):
                 r=compensate(d,{'grid_size':5,'max_iterations':1,'method':method});c=r['convergence'];self.assertEqual(r['execution_status'],'completed')
