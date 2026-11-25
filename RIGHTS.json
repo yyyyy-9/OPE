@@ -45,6 +45,12 @@
       "notices": "Retained in the dependency's installed distribution"
     },
     {
+      "name": "Matplotlib",
+      "optional": false,
+      "bundled": false,
+      "notices": "Retained in the dependency's installed distribution"
+    },
+    {
       "name": "PyTorch",
       "optional": true,
       "bundled": false,

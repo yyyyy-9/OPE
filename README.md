@@ -8,7 +8,7 @@ Optical Path Explorer（`v0.10.2` · Python 光学核心 `ope-optics 0.7.2`）�
 
 ## 安装与启动
 
-需要 Python 3.11+，`numpy>=2.0,<3` 与 `scipy>=1.14,<2`；可微相位与自由曲面波前补偿另需 CPU `torch`。随包已包含预构建前端 `dist/`，日常使用不需要 Node、Vite、GPU 或商业光学软件许可。
+需要 Python 3.11+，NumPy、SciPy 与 Matplotlib（安装核心时自动安装）；可微相位与自由曲面波前补偿另需 CPU `torch`。随包已包含预构建前端 `dist/`，日常使用不需要 Node、Vite、GPU 或商业光学软件许可。
 
 ```powershell
 # 标准可编辑安装（跨平台）

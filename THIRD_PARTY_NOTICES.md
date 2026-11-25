@@ -16,7 +16,7 @@ USPTO 的 Patent information 对公开专利文本、图件的一般复现和版
 
 ## Python 运行依赖
 
-Python 后端（`ope-optics`）通过标准包管理器安装并使用 NumPy、SciPy 与可选的 CPU PyTorch；本源码仓库不包含第三方二进制 wheel。NumPy 与 SciPy 采用 BSD 许可，PyTorch 采用 BSD 风格许可，具体条款以其发行包内声明为准。
+Python 后端（`ope-optics`）通过标准包管理器安装并使用 NumPy、SciPy、Matplotlib 与可选的 CPU PyTorch；本源码仓库不包含第三方二进制 wheel。NumPy 与 SciPy 采用 BSD 许可；Matplotlib 与 PyTorch 保留各自的许可声明，具体条款以其发行包内声明为准。
 
 ## 前端构建工具
 

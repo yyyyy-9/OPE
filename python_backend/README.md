@@ -4,7 +4,7 @@
 
 ## 安装
 
-需要 Python 3.11+，`numpy>=2.0,<3` 与 `scipy>=1.14,<2`。
+需要 Python 3.11+，NumPy、SciPy 与 Matplotlib（安装核心时自动安装）。
 
 ```powershell
 # 在仓库根目录执行：

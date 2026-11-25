@@ -11,7 +11,7 @@ license = "GPL-3.0-or-later"
 license-files = ["LICENSE", "COPYRIGHT", "RIGHTS.json", "THIRD_PARTY_NOTICES.md"]
 authors = [{name = "yyyyy-9"}]
 readme = "README.md"
-dependencies = ["numpy>=2.0,<3", "scipy>=1.14,<2"]
+dependencies = ["numpy>=2.0,<3", "scipy>=1.14,<2", "matplotlib>=3.9,<4"]
 
 [project.optional-dependencies]
 autograd = ["torch==2.10.0+cpu"]
