@@ -455,10 +455,10 @@ def solve_littrow(raw, ident):
                 probe_model['elements'] = preceding
                 from .models import Rays
                 from .io import system_from_dict
-                from .core import trace as core_trace
+                from .sequential_trace import trace_sequential_system
                 sys_obj = system_from_dict(native_document(probe_model))
                 origin = np.asarray(model['illumination']['position'], float) + f0['offset_mm']
-                res = core_trace(sys_obj, Rays(origin[None, :], k[None, :]), strict=False, check_apertures=False)
+                res = trace_sequential_system(sys_obj, Rays(origin[None, :], k[None, :]), strict=False, check_apertures=False)
                 if bool(res.valid[0]):
                     k = np.asarray(res.direction[0], float)
                     k /= np.linalg.norm(k)

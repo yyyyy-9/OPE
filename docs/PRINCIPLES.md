@@ -79,9 +79,9 @@ OPE 使用单一模型结构 `ope-optical-model-v1`（及多方案容器 `ope-op
 - **精确参考球交点 OPD**：以实际主光线像面交点 $\mathbf{C}$ 为参考球心、主光线出瞳交点距离 $R_{\text{ref}} = |\mathbf{P}_c - \mathbf{C}|$ 为半径（无焦系统自动切换垂直主光线的平面参考波前），求解每条光线与参考球的精确交点距离 $t_j$，定义 $\mathrm{OPD}_j = 10^6\,[L(\mathbf{P}_j) + n_{\text{img}} t_j - (L(\mathbf{P}_c) + n_{\text{img}} t_c)]$（单位 `nm`）。
 - **几何与标量衍射 OTF**：几何 OTF 直接由像面离散落点的二维特征函数计算；标量衍射 OTF 在像方 $\mathrm{NA} \le 0.3$ 且相邻瞳采样相位步进满足 Nyquist 条件时，利用参考球距离函数的二阶 Hessian 构造局部像面仿射基底 `image_basis`，由复瞳函数自相关 FFT 求得。
 
-### 3.2 FlexWave 多视场 PyTorch `float64` 可微波前补偿
+### 3.2 多视场 PyTorch `float64` 可微波前补偿
 
-`compensate`（及 `flexwave`）支持在固定拓扑与有效孔径掩模下最小化多视场加权波前方差 $J(\boldsymbol{\theta}) = \sum_f w_f\,\overline{\mathrm{OPD}_f(\boldsymbol{\theta})^2} + \gamma\|\boldsymbol{\theta}\|^2$：
+`compensate` 支持在固定拓扑与有效孔径掩模下最小化多视场加权波前方差 $J(\boldsymbol{\theta}) = \sum_f w_f\,\overline{\mathrm{OPD}_f(\boldsymbol{\theta})^2} + \gamma\|\boldsymbol{\theta}\|^2$：
 
 - **两类物理执行器**：内部均匀间隙薄相位板（`actuator="phase"`，按局部相位梯度 $\nabla_\perp W$ 严格偏折下游光线并累加光程）与自由曲面反射镜/透镜面（`actuator="zernike_sag"`，直接优化表面 Zernike 矢高系数并写回补偿后模型）。
 - **隐函数一阶导数**：曲面求交根 $F(t,\boldsymbol{\theta})=0$ 与固定瞳瞄准根 $\mathbf{G}(\mathbf{s},\boldsymbol{\theta})=\mathbf{0}$ 均在无梯度上下文中快速收敛至高精度数值根，再经隐函数定理 $\mathrm{d}t/\mathrm{d}\boldsymbol{\theta} = -F_t^{-1}F_{\boldsymbol{\theta}}$ 与 $\mathrm{d}\mathbf{s}/\mathrm{d}\boldsymbol{\theta} = -(\partial\mathbf{G}/\partial\mathbf{s})^{-1}(\partial\mathbf{G}/\partial\boldsymbol{\theta})$ 注入 PyTorch `float64` 计算图，交由带强 Wolfe 线搜索的 L-BFGS（或 SciPy L-BFGS-B）求解。执行完成状态（`completed`）与梯度范数收敛判据（`converged`）严格分开报告。
@@ -128,3 +128,13 @@ OPE 使用单一模型结构 `ope-optical-model-v1`（及多方案容器 `ope-op
 | **顺序像质与可微优化** | 精确参考球 OPD、几何 OTF、像方 $\mathrm{NA} \le 0.3$ 标量瞳 FFT 衍射 MTF、固定有效孔径掩模下的 L-BFGS 一阶自动微分 | 标量像质 FFT 拒绝 $\mathrm{NA} > 0.3$ 或瞳面欠采样波前（高 NA 紧聚焦请改用 `debye_vector_asr`）；不提供跨硬孔径遮挡跳变的二阶导数 |
 
 在实际工程判读中，任何数值输出均应结合 `inspect`、`audit` 与 `convergence` 返回的能量闭合差、采样网格密度及路径截断残差进行收敛核查。
+
+## 6. 统一瞳面与波前补偿状态
+
+性能分析与补偿共用 `pupil_state.py` 的光阑解析、三维瞄准和入射状态；显式 STOP 优先。实际照明按源尺寸与发散范围筛选，设计全瞳仍保留真实器件截光。写回模型保留用于复算的采样、瞳半径与照明设置。
+
+`direct-fermat` 采用费马光程的一步近似；`direct-newton` 通过非线性重追迹联合修正；`bidirectional` 从一个视场的物点及目标像点进行正反追迹，在补偿面上求相位差。自动微分求解器作为可选方法保留。历史固定出瞳八项基函数可通过 `basis=legacy8` 显式调用。
+
+固定目标参考球与逐场主光线参考球分别报告。像面点列 RMS 使用实际接收面交点到目标点的横向距离，直线最短距离 RMS 使用光线所在直线到目标点的距离。冻结倾斜项后按最终施加的系数重算；离散拟合残差、网格加密结果与多视场联合效果分别评价。
+
+原生非序列导出提供 `exchange ope-to-zmx-nsc` 与 MCP `ope_convert_zmx`。`--spec-only` 可在普通 Python 环境生成对象规格；写入、回读与原生追迹使用本机 OpticStudio/ZOS-API。

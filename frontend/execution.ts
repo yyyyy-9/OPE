@@ -3,7 +3,9 @@ import physical from '../python_backend/src/ope_optics/model_contract.json' with
 const sharedSchema = { ...schema, $defs: { ...schema.$defs, ...physical.$defs } };
 export type Operation = keyof typeof schema['x-operations'];
 export interface CompensateOptions {
-    method: 'torch-lbfgs' | 'scipy-lbfgs';
+    method: 'torch-lbfgs' | 'scipy-lbfgs' | 'direct-fermat' | 'direct-newton' | 'bidirectional';
+    warm_start?: boolean;
+    field_index?: number;
     max_iterations: number;
     grid_size: number;
     regularization: number;

@@ -645,7 +645,9 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
 
     hit_records = []
     routes_detected = {}  # route_code -> [detector_id, count, weight]
-    display_samples = []  # up to display_limit representative trajectories
+    display_buckets = {}  # (term_status, route_code) -> list of representative trajectories
+    per_bucket_cap = display_limit if display_limit > 2000 else max(32, min(96, display_limit // 3))
+    max_display_buckets = max(256, display_limit * 2)
 
     # Prepack bounding spheres for fast (N, M) vectorized culling
     bs_centers = np.zeros((n_objs, 3), dtype=np.float64)
@@ -704,27 +706,46 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
     )
 
     def record_finished_display(sub_state, mask_f, term_status):
-        if not keep_disp or len(display_samples) >= display_limit * 3:
+        if not keep_disp:
             return
         idxs = np.flatnonzero(mask_f & (sub_state['track_id'] >= 0))
-        for idx in idxs[:max(0, display_limit * 3 - len(display_samples))]:
-            tid = int(sub_state['track_id'][idx])
-            display_samples.append(dict(
-                id=f"s{int(sub_state['source_id'][idx])}{sub_state['suffix'][idx]}",
-                source_id=int(sub_state['source_id'][idx]),
-                field_id=src['field_ids'][int(sub_state['field_idx'][idx])],
-                wavelength_nm=float(sub_state['lam'][idx]),
-                input_weight=float(sub_state['W0'][idx]),
-                weight=float(sub_state['W'][idx]),
-                position_mm=sub_state['P'][idx].tolist(),
-                direction=sub_state['K'][idx].tolist(),
-                valid=term_status not in ('error', 'no_order'),
-                termination=term_status,
-                opl_mm=(float(sub_state['opl'][idx]) if sub_state['opl_valid'][idx] else None),
-                opl_available=bool(sub_state['opl_valid'][idx]),
-                segments=list(tracked_segs[tid]),
-                events=list(tracked_evts[tid]),
-            ))
+        if len(idxs) == 0:
+            return
+        rcs = sub_state['route_code'][idxs]
+        for rc_u in np.unique(rcs):
+            rc_int = int(rc_u)
+            bkey = (term_status, rc_int)
+            bucket = display_buckets.get(bkey)
+            if bucket is None:
+                if len(display_buckets) >= max_display_buckets:
+                    continue
+                bucket = []
+                display_buckets[bkey] = bucket
+            rem = per_bucket_cap - len(bucket)
+            if rem <= 0:
+                continue
+            rc_idxs = idxs[rcs == rc_u]
+            if len(rc_idxs) > rem:
+                pick = np.linspace(0, len(rc_idxs) - 1, rem).astype(int)
+                rc_idxs = rc_idxs[pick]
+            for idx in rc_idxs:
+                tid = int(sub_state['track_id'][idx])
+                bucket.append(dict(
+                    id=f"s{int(sub_state['source_id'][idx])}{sub_state['suffix'][idx]}",
+                    source_id=int(sub_state['source_id'][idx]),
+                    field_id=src['field_ids'][int(sub_state['field_idx'][idx])],
+                    wavelength_nm=float(sub_state['lam'][idx]),
+                    input_weight=float(sub_state['W0'][idx]),
+                    weight=float(sub_state['W'][idx]),
+                    position_mm=sub_state['P'][idx].tolist(),
+                    direction=sub_state['K'][idx].tolist(),
+                    valid=term_status not in ('error', 'no_order'),
+                    termination=term_status,
+                    opl_mm=(float(sub_state['opl'][idx]) if sub_state['opl_valid'][idx] else None),
+                    opl_available=bool(sub_state['opl_valid'][idx]),
+                    segments=list(tracked_segs[tid]),
+                    events=list(tracked_evts[tid]),
+                ))
 
     def subset_state(st_d, idx_arr):
         out = {}
@@ -746,8 +767,9 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
         if not keep_disp or tids is None:
             return tids
         out_t = np.full(len(tids), -1, dtype=np.int64)
+        track_cap = display_limit * 16
         for ii, old_t in enumerate(tids):
-            if old_t >= 0 and len(tracked_segs) < display_limit * 8:
+            if old_t >= 0 and len(tracked_segs) < track_cap:
                 new_t = len(tracked_segs)
                 tracked_segs.append(list(tracked_segs[int(old_t)]))
                 tracked_evts.append(list(tracked_evts[int(old_t)]))
@@ -1798,8 +1820,45 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
         source_rejected=src['source_rejected_count'],
         received=total_received,
     )
+    # Stratify display paths by route & power so high-power deeper routes (e.g. test-mirror returns)
+    # are never starved by earlier-terminating shorter routes.
+    display_out = []
+    if keep_disp and display_buckets:
+        def _bucket_sort_key(item):
+            (tstat, rc_int), plist = item
+            is_det = (tstat == 'detected')
+            if is_det and rc_int in routes_detected:
+                tot_w = float(routes_detected[rc_int][2])
+            else:
+                tot_w = float(sum(p['weight'] for p in plist))
+            return (0 if is_det else 1, -tot_w, rc_int, tstat)
+
+        ordered_buckets = sorted(display_buckets.items(), key=_bucket_sort_key)
+        # Keep detected routes prioritized; allocate stratified round-robin slots weighted toward top routes
+        # so the dominant physical beam paths always span the full aperture visibly in 2D/3D views.
+        sampled_groups = []
+        n_b = len(ordered_buckets)
+        base_quota = max(1, int(np.ceil(display_limit / max(1, n_b))))
+        for rank, ((tstat, rc_int), plist) in enumerate(ordered_buckets):
+            # Give top detected routes a richer spatial spread across the aperture
+            q = max(base_quota, min(len(plist), 36 if (tstat == 'detected' and rank < 6) else base_quota))
+            if len(plist) > q:
+                picks = np.linspace(0, len(plist) - 1, q).astype(int)
+                sampled_groups.append([plist[i] for i in picks])
+            else:
+                sampled_groups.append(plist)
+        max_len = max(len(g) for g in sampled_groups)
+        for i in range(max_len):
+            for g in sampled_groups:
+                if i < len(g):
+                    display_out.append(g[i])
+                    if len(display_out) >= display_limit:
+                        break
+            if len(display_out) >= display_limit:
+                break
+
     return dict(
-        paths=display_samples[:display_limit],
+        paths=display_out,
         hits=hit_records,
         detectors=detectors_out,
         routes=routes_out,

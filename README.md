@@ -1,14 +1,14 @@
 # Optical Path Explorer (OPE)
 
-Dual-mode (sequential & non-sequential) 3D geometric, coherent-wavefront, and physical-optics simulation workbench with license-free Zemax (`.zmx` + `.AGF`) interchange, differentiable wavefront compensation, and headless CLI / HTTP / MCP automation.
+Dual-mode (sequential & non-sequential) 3D geometric, wavefront-compensation, coherent-wavefront, and physical-optics simulation workbench with license-free Zemax (`.zmx` + `.AGF`) interchange, differentiable wavefront compensation, and headless CLI / HTTP / MCP automation.
 
-Optical Path Explorer（`v0.10.2` · Python 光学核心 `ope-optics 0.7.2`）是一套本机运行的双模光学仿真工作台。器件、表面、共享介质库、三维全局坐标与照明定义只维护一份；顺序像质分析、矢量化非序列追迹、薄膜偏振相干干涉与跨焦散/倾斜面波动衍射共用同一底层物理模型。项目自有代码、文档与合成示例采用 GPL-3.0-or-later 许可，署名 `yyyyy-9`。
+Optical Path Explorer（`v0.10.2-r2.11` · Python 光学核心 `ope-optics 0.7.6`）是一套本机运行的双模光学仿真工作台。器件、表面、共享介质库、三维全局坐标与照明定义只维护一份；顺序像质分析、矢量化非序列追迹、薄膜偏振相干干涉与跨焦散/倾斜面波动衍射共用同一底层物理模型。项目自有代码、文档与合成示例采用 GPL-3.0-or-later 许可，署名 `yyyyy-9`。
 
 ![Optical Path Explorer 双模工作台](docs/workbench_2d.png)
 
 ## 安装与启动
 
-需要 Python 3.11+，NumPy、SciPy 与 Matplotlib（安装核心时自动安装）；可微相位与自由曲面波前补偿另需 CPU `torch`。随包已包含预构建前端 `dist/`，日常使用不需要 Node、Vite、GPU 或商业光学软件许可。
+需要 Python 3.11+，NumPy、SciPy 与 Matplotlib（安装核心时自动安装）；自动微分求解器 `torch-lbfgs` / `scipy-lbfgs` 另需 CPU `torch`；默认直算与双向追迹无需 PyTorch。随包已包含预构建前端 `dist/`，日常使用不需要 Node、Vite、GPU 或商业光学软件许可。
 
 ```powershell
 # 标准可编辑安装（跨平台）
@@ -60,6 +60,19 @@ Windows Python 3.13 环境也可直接运行 `.\python_backend\cpu_setup.cmd` �
 | **跨焦散与任意倾斜面波动衍射** | 显式复场传播（ASM、带限角谱 BLAS、Fresnel、Fraunhofer、半解析二次导引相位剥离 `sa_asm`、任意三维倾角平面角谱重排 `asr`）；统一场追迹（`--coherence field_trace`）自动统计中继焦点拓扑 Maslov/Gouy 相移并在焦散区、硬边孔径与最高 `90°` 倾斜靶面间切换半解析 Collins/Talanov、三维矢量 ASR 及高 NA Debye/Richards-Wolf 矢量衍射 |
 | **Zemax `.zmx` / `.AGF` 互转** | 纯 Python 免许可 `--engine text` 与可选本机 ZOS-API `--engine native`；支持 `COORDBRK`、内联 `SCBD`、坐标返回、求解拾取、`MCE` 多组态独立拆解与 `HIDE`/`IGNR` 忽略面剥离、`DIAM=0` 全视场光线包络孔径求解、多组态腔体非序列合并、默认 `COATING.DAT` 膜名核验、`--strict` 镀膜损失门禁与 `NOTE 0` 压缩有损溯源内嵌 |
 
+## 波前补偿
+
+工作台、CLI、Python 和 MCP 共用光阑解析、三维瞳面瞄准、入射状态、照明筛选与波前参考。默认使用不依赖 PyTorch 的 `direct-newton`，支持 `direct-fermat`、单视场 `bidirectional` 及可选的自动微分求解器。
+
+- **实际照明**：按光源空间范围、发散角与器件孔径选取样本，默认启用。
+- **全瞳设计**：使用指定瞳域，同时保留器件的实际截光。
+- 支持理想相位面与实体 Zernike 自由曲面；可选补偿面、视场、Fringe/Noll/OSA 编号、项数与采样。
+- 结果分别记录固定目标与主光线参考的波前、像面点列与直线最短距离，以及逐场有效样本数量。写回模型后可沿同一光学状态复算。
+
+MCP 波前补偿工具统一为 `ope_compensate_wavefront`；使用旧名 `ope_compensate_flexwave` 的客户端需同步更新配置。
+
+单视场双向结果对应该视场设计的相位面；多视场共用一块相位面时使用联合补偿。命令和参数见 [API](API.md)，数学定义见 [原理说明](docs/PRINCIPLES.md)。
+
 ## 适用范围与验证边界
 
 - **相干与非相干边界**：普通几何功率射线、扩散片角度抽样与解析 Fabry–Pérot Airy 强度响应不自动携带相干相位；相干叠加需显式传入入射偏振 `jones_uv`，且路径上的光学界面均具有明确定义的复振幅响应。
@@ -93,6 +106,8 @@ python -m ope_optics.agent_eval oracle
 python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 python -m unittest discover -s python_backend/tests -p "test_*.py" -v
 ```
+
+前端状态回归可通过 `npm ci` 后执行 `npm run test:frontend` 运行。
 
 前端源码位于 `frontend/`，物理模型结构由 `python_backend/src/ope_optics/model_contract.json` 唯一定义；在安装 Node 20.19+ 开发依赖后可通过 `npm run typecheck` 与 `npm run build` 重新检查和构建 `dist/`。
 

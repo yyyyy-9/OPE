@@ -22,8 +22,8 @@ python -m ope_optics trace examples/singlet.json --detail display --out output/t
 python -m ope_optics trace examples/singlet.json --detail full --out-dir output/full
 python -m ope_optics scan examples/fp_line.json --out-dir output/scan
 python -m ope_optics wave examples/doe.json --plane 1 --out-dir output/wave
-python -m ope_optics analyze python_backend/examples/sequential_singlet.json --out output/analysis.json
-python -m ope_optics compensate python_backend/examples/sequential_singlet.json --options '{"grid_size":9,"max_iterations":35}' --out output/inverse.json
+python -m ope_optics analyze python_backend/examples/sequential_singlet.json --out output/analysis.json   # 仅研究版含 validation/；独立版可用 python_backend/examples/sequential_singlet.json
+python -m ope_optics compensate python_backend/examples/sequential_singlet.json --method direct-newton --grid 9 --out output/inverse.json
 python -m ope_optics performance python_backend/examples/refractive_demo.json --options '{"grid_size":33,"fft_size":128}' --out output/performance.json
 python -m ope_optics trace my-project.json --out output/project-trace.json
 python -m ope_optics export output/trace.json --kind hits --out output/hits.csv
@@ -37,7 +37,9 @@ python -m ope_optics export output/trace.json --kind hits --out output/hits.csv
 .\optics.cmd performance python_backend/examples/agent_singlet.json --options-file python_backend/examples/agent_performance_options.json --out output/performance.json
 ```
 
-`--options`接受有效运行选项 JSON。补偿的旧参数`--grid`、`--iterations`、`--method`继续映射到同一组有效选项；它们与`--options`冲突时会拒绝执行，不另外维护默认值。`performance`返回实际取样的点列、光扇、固定瞳 OPD、几何 / 标量衍射 MTF、离焦 MTF、PSF、有效掩模及约定。完整执行记录不依赖GUI；`export --kind performance`输出数值摘要。其FFT与参考瞳范围见[数据契约](docs/OPTICS_DATA_CONTRACT.md)。
+CLI 参数与 `--options` 使用相同计算协议。重复指定且取值冲突时会拒绝执行。默认补偿算法统一为 `direct-newton`，显式选择 `torch-lbfgs` 或 `scipy-lbfgs` 时需要 PyTorch。
+
+`performance`返回实际取样的点列、光扇、固定瞳 OPD、几何 / 标量衍射 MTF、离焦 MTF、PSF、有效掩模及约定。完整执行记录不依赖GUI；`export --kind performance`输出数值摘要。其FFT与参考瞳范围见[数据契约](docs/OPTICS_DATA_CONTRACT.md)。
 
 `POST /api/v1/model`导入 / 检查输入并返回标准模型、实际几何和表面目录；`POST /api/v1/export`接收完成结果及`kind`输出CSV文本。数值任务通过`POST /api/v1/jobs`提交`{operation,document,options}`。`GET /api/v1/openapi.json`提供当前接口和共享模型结构。`runtime`返回已加载物理契约的SHA-256，工作台据此拒绝不兼容旧服务。
 
@@ -59,8 +61,8 @@ python -m ope_optics export output/trace.json --kind hits --out output/hits.csv
 | geometry | 无 | 权威模型：ope-optical-description-v1；旧场景：ope-geometry-v1 |
 | validate | 无 | 权威模型：ope-optical-description-v1；旧场景：ope-validation-v1 |
 | analyze | 无 | ope-sequential-result-v1 |
-| compensate | method、max_iterations、grid_size、regularization | ope-compensation-v1 |
-| performance | grid_size、pupil_fraction、fft_size、max_frequency_lp_mm、mtf_frequency_lp_mm、defocus_span_mm、defocus_samples | ope-performance-v1 |
+| compensate | method（`direct-newton`/`direct-fermat`/`bidirectional`/`torch-lbfgs`/`scipy-lbfgs`）、actuator（`phase`/`zernike_sag`）、surface_id、zernike_terms、zernike_indexing、norm_radius_mm、freeze_piston_tilt、pupil_scope、pupil_fraction、field_index、warm_start、max_iterations、grid_size、regularization | ope-compensation-v1 |
+| performance | pupil_scope、pupil_sampling、grid_size、pupil_fraction、fft_size、max_frequency_lp_mm、mtf_frequency_lp_mm、defocus_span_mm、defocus_samples | ope-performance-v1 |
 
 `trace` 默认 display。权威模型的 summary只保留统计，hits另含全部接收交点；display还提供至多360条实际路径，full返回所有路径及其事件。`path_count`是全部路径数，不能把显示抽样数当作物理样本数。像元和功率预算始终使用实际全样本。几何由独立geometry操作提供。
 
@@ -159,3 +161,17 @@ python -m ope_optics serve --app-root . --port 8765
 ASM/BLAS/Fresnel/Fraunhofer、相位/振幅面都由 Python NumPy FFT 执行。输入网格最大 512×512、最多 12 阶段；相干瞳入口最大 256×256，保留原 0.1 rad 等边界，见[模型约定](RAY_WAVE_HANDOFF.md)。零距离传播保持输入场；频谱过滤是非零传播的显式算法行为。
 
 CSV 导出只处理固定结果记录，不重跑计算。文本字段以 =、+、-、@ 开头时加单引号，负数等数值保持原样。网页 CSV 用显示所需列，Python export 还提供完整 rays/hits/detectors/scan/field 列；两者不包含独立光学计算。
+
+## 波前补偿与复算（R2.11）
+
+```powershell
+.\optics.cmd compensate python_backend/examples/sequential_singlet.json --method bidirectional --field-index 1 --grid 11 --zernike-terms 16 --pupil-scope illuminated --out result.json
+```
+
+- 默认使用主波长、16 项 Fringe、9×9 网格、0.95 瞳半径和实际照明。显式 STOP 优先，省略时由公共限制孔径分析确定。检查 `stop_id`、`stop_selection` 和 `actuator.origin_mm`。
+- `pupil_scope=illuminated` 取实际照明与几何通光的交集。`full` 对整个采样瞳设计，仍保留光学元件截光。两者均按有效瞳样本等权，各场另有视场权重。每场 `sampling` 给出总数、几何通过数、照明通过数、采用数、权重和网格下标。
+- `--actuator phase` 自动选用现有相位面或插入相位面。可用 `--surface-id` 指定要重新拟合的已有相位面。`--actuator zernike_sag` 需要指定折射面或反射面。`--zernike-indexing` 可选 fringe、noll、osa。
+- `bidirectional` 将原始视场列表中从零开始的 `field_index` 作为单场目标，其他视场用于复查。联合补偿可用 `direct-newton`。旧八项固定出瞳实验可通过 Python 或 CLI 选项 `{"basis":"legacy8"}` 重放。
+- `fields[].after_rms_nm` 采用本次主光线落点和去活塞波前。`bidirectional_metrics.after_rms_nm` 采用原固定目标和指定参考球。补偿移动主光线时两者可以不同。
+- `after_image_plane_spot_rms_um` 以固定目标为中心统计接收面局部横向落点。短名 `after_spot_rms_um` 从 R2.11 起指向这个量。读取旧版最短距离统计时使用 `after_closest_approach_rms_um`。补偿前同理。
+- 取结果的 `compensated_model` 单独保存，或用 MCP 的 `out_model_path`。对该模型执行 `performance` 自动沿用保存的光阑及性能选项，显式参数可覆盖。用 `replay_performance_options` 查看设置。补偿迭代固定入射样本，性能复算重新瞄准。若改变光阑前的面形或瞳映射，请对照有效掩模、参考点和波长。

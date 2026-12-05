@@ -22,9 +22,14 @@
  function options(op,raw={}){
   if(!schema?.['x-operations'][op])throw Error('Unknown operation');
   const rule=schema.$defs[schema['x-operations'][op]];validate(raw,rule,'options');const out=clone(raw);
-  for(const [k,v]of Object.entries(rule.properties))if(out[k]===undefined&&v.default!==undefined)out[k]=clone(v.default);return out;
+  for(const [k,v]of Object.entries(rule.properties))if((raw.basis!=='legacy8'||rule['x-legacy-options']?.includes(k))&&out[k]===undefined&&v.default!==undefined)out[k]=clone(v.default);return out;
  }
- function request(op,document,raw={}){const r={schema:'ope-execution-v1',operation:op,document:clone(document),options:options(op,raw)};validate(r,schema);return r;}
+ function request(op,document,raw={}){
+  if(op==='performance'){
+   const model=document?.schema==='ope-optical-project-v1'?document.models.find(m=>m.id===document.active_model_id):document;
+   if(model?.schema==='ope-optical-model-v1')raw={...model.analysis?.performance_options,...raw};
+  }
+  const r={schema:'ope-execution-v1',operation:op,document:clone(document),options:options(op,raw)};validate(r,schema);return r;}
  // Typed canonical tree: binary64 numbers avoid Python/JS decimal-format differences.
  function canonical(value){
   if(value===null)return ['null'];if(typeof value==='boolean')return ['boolean',value];

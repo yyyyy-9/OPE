@@ -21,10 +21,12 @@ def run(app_root=None,references=False):
         if not result.valid.all()or position>1e-10 or opl>1e-10:raise ArithmeticError('Plane-parallel slab analytic mismatch')
         return dict(position_error_mm=position,opl_error_mm=opl,reference='closed-form Snell plane-parallel slab')
     def identity():
-        r=request('compensate',{'x':1.,'wavelength_nm':193.35,'zero':-0.},{'grid_size':9})
+        # Freeze the original explicit request bytes independently of evolving solver defaults.
+        r=dict(schema='ope-execution-v1',operation='compensate',document={'x':1.,'wavelength_nm':193.35,'zero':-0.},
+               options=dict(grid_size=9,max_iterations=35,regularization=1e-8,method='torch-lbfgs'))
         expected='a0c876731a0834518d9b90e9c437e1561cb55fd4a4f71246deb29da65c50c14c'
         if digest(r)!=expected:raise ValueError('Cross-language protocol golden vector changed')
-        if digest(r)==digest(request('compensate',r['document'],{'grid_size':11})):raise ValueError('Options missing from identity')
+        if digest(r)==digest(dict(r,options=dict(r['options'],grid_size=11))):raise ValueError('Options missing from identity')
         try:options('compensate',{'grid_size':'9'})
         except ValueError:pass
         else:raise ValueError('Non-numeric option was accepted')

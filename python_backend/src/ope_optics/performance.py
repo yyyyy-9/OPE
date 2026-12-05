@@ -13,7 +13,7 @@ from .optical_model import native_document,normalize
 from .io import system_from_dict
 from .analysis import wavelength_system,spot_statistics
 from .illumination import fields,spectral_samples
-from .pupil_state import sample_pupil_state,aim_normalized_pupil,limiting_aperture,field_axes
+from .pupil_state import sample_pupil_state,aim_normalized_pupil,resolve_stop,pupil_mask,field_axes
 
 
 class PupilPhaseSamplingError(ValueError):
@@ -112,7 +112,7 @@ def _fan(system,source,field,state,samples,reference_xy):
     for name,basis in field_axes(source,field).items():
         targets=rho[:,None]*basis
         traced,lit,_=aim_normalized_pupil(system,source,field,state.pupil,targets)
-        valid=traced.valid&lit
+        valid=pupil_mask(traced.valid,lit,state.pupil.get('pupil_scope','illuminated'))
         values=((traced.position_mm[:,:2]-reference_xy)@basis)*SCALE['mm_to_um']
         result[name]=dict(pupil=rho.tolist(),aberration_um=[float(v)if keep else None for v,keep in zip(values,valid)],valid=valid.tolist(),axis_xy=basis.tolist())
     result['reference_xy_mm']=np.asarray(reference_xy).tolist()
@@ -125,7 +125,7 @@ def _field_curvature(system,source,field,state):
     for name,basis in field_axes(source,field).items():
         targets=np.array([-offset,0,offset])[:,None]*basis
         traced,lit,_=aim_normalized_pupil(system,source,field,state.pupil,targets)
-        if not (traced.valid&lit).all():out[name]=None;continue
+        if not (pupil_mask(traced.valid,lit,state.pupil.get('pupil_scope','illuminated'))).all():out[name]=None;continue
         p=traced.position_mm[:,:2]@basis;slope=(traced.direction[:,:2]@basis)/traced.direction[:,2]
         d=slope-slope.mean();den=float(d@d)
         out[name]=None if den<1e-25 else float(-np.dot(p-p.mean(),d)/den)
@@ -190,11 +190,13 @@ def analyze_performance(raw,options,progress=None):
     virtual_ids=tuple(doc.get('virtual_surfaces',()))
     afocal_hint=bool(model.get('metadata',{}).get('afocal_image_space',False))
     samples=spectral_samples(source);wavelengths=[s[0]for s in samples];weights=[s[1]for s in samples]
-    stop=model['analysis'].get('stop_id')or limiting_aperture(base,source,virtual_ids=virtual_ids)
+    stop=resolve_stop(base,source,model['analysis'].get('stop_id'),virtual_ids)
     outputs=[];failures=[];all_states=[];systems={};done=0;total=len(field_list)*len(wavelengths)
     frequencies=np.linspace(0,options['max_frequency_lp_mm'],129)
     defocus=np.linspace(-options['defocus_span_mm'],options['defocus_span_mm'],options['defocus_samples'])
     extra_pupil_kw=dict(virtual_ids=virtual_ids,afocal_hint=afocal_hint) if (virtual_ids or afocal_hint) else {}
+    scope=options.get('pupil_scope','illuminated')
+    if scope!='illuminated':extra_pupil_kw['pupil_scope']=scope
     for lam,weight in zip(wavelengths,weights):
         if weight<=0:continue
         system=wavelength_system(base,lam,doc.get('dispersion'));systems[lam]=system
@@ -279,7 +281,7 @@ def analyze_performance(raw,options,progress=None):
     distortion['wavelength_nm']=first_wavelength
     for output in outputs:output.pop('_transfer')
     return dict(schema='ope-performance-v1',model=model,analyses=outputs,fields=field_results,distortion=distortion,seidel_basis=seidel_basis_fit(states),failures=failures,
-                stop_id=stop,sampling=dict(grid_size=options['grid_size'],fan_samples=options['fan_samples'],pupil_fraction=options['pupil_fraction'],fft_size=options['fft_size'],pupil_sampling=options['pupil_sampling'],measure='uniform physical STOP area'if options['pupil_sampling']=='normalized_stop'else'uniform Cartesian exit-pupil area'),
+                stop_id=stop,sampling=dict(pupil_scope=scope,grid_size=options['grid_size'],fan_samples=options['fan_samples'],pupil_fraction=options['pupil_fraction'],fft_size=options['fft_size'],pupil_sampling=options['pupil_sampling'],measure='uniform physical STOP area'if options['pupil_sampling'] in ('normalized_stop','aimed_stop')else'uniform Cartesian exit-pupil area'),
                 conventions=dict(spot_reference='centroid, image global X/Y mm',ray_fan_reference='common primary-wavelength chief per field; T radial / S orthogonal in global XY; um',
                                  wavefront='fixed actual exit-plane eikonal relative to declared chief-image reference sphere; piston only',
                                  mtf='incoherent spectral sum of complex OTFs on one physical frequency grid; geometric and scalar diffraction models reported separately',

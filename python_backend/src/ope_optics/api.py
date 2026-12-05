@@ -104,13 +104,15 @@ def capabilities(summary=False):
             curved_gratings='Vectorized SoA spherical/conic/cylindrical gratings with exact Fermat local groove vector and coherent chord phase',
             interferometry_modes=['sequential_superposition', 'export_npz', 'remix_routes', 'ftpsi_spectrum'],
             zmx_bridge=dict(
-                commands=['inspect-zmx', 'split-configs', 'strip-ignored', 'zmx-to-ope', 'zmx-to-nonseq', 'ope-to-zmx'],
+                commands=['inspect-zmx', 'split-configs', 'strip-ignored', 'zmx-to-ope', 'zmx-to-nonseq', 'ope-to-zmx', 'ope-to-zmx-nsc'],
                 detector_placements=['behind_source', 'cavity_tap', 'cavity_inline'],
                 extended_surfaces=['DGRATING', 'FZERNIKE', 'SZERNIKE', 'cylindrical TOROIDAL', 'COAT (I.XX / AR / IDEAL_AR)'],
                 mce_operands=['IGNR', 'THIC', 'CRVT/CURV', 'CONN/CONI', 'PRAM/PARM', 'SDIA/APMX/APMN', 'GLSS', 'COTN', 'EDVA', 'WAVE', 'WLWT', 'PRWV', 'XFIE', 'YFIE', 'FWGT', 'APER', 'STPS', 'AFOC', 'TEMP', 'PRES'],
             ),
             spatial_coherence_modes=['independent', 'coherent', 'field_trace', 'auto'],
             wave_methods=['asm', 'blas', 'fresnel', 'fraunhofer', 'asr', 'sa_asm'],
+            compensation_methods=['direct-fermat', 'direct-newton', 'bidirectional', 'torch-lbfgs', 'scipy-lbfgs'],
+            compensation_notes='direct-fermat, direct-newton, and bidirectional run PyTorch-free on NumPy/SciPy; CLI, GUI, MCP, and compensate_wavefront default to direct-newton',
             mcp_server='optics-mcp.cmd (or python -m ope_optics.mcp_server; 13 tools)',
             units=CONTRACT['units'],
             rotation_convention=CONTRACT['units_description']['rotation'],
@@ -158,21 +160,17 @@ def execute(operation,document,options=None,progress=None):
         result=analyze_performance(doc if physical else import_model(doc),opt,progress)
     elif operation in('analyze','compensate'):
         from .workflow import analyze,compensate
-        if operation=='compensate' and physical:
-            flex_keys={'zernike_terms','zernike_indexing','actuator','surface_id','norm_radius_mm','freeze_piston_tilt','pupil_fraction'}
-            needs_flex=bool(set(options or {})&flex_keys) or doc['illumination']['kind']!='point' or any(
-                e['type']!='interface' or e['parameters']['interaction']['kind']in('mirror','grating')
-                or any(abs(v)>1e-12 for v in e['rotation_deg'])
-                for e in doc['elements'] if e['enabled']
-            )
-            if needs_flex:
-                from .flexwave import compensate_flexwave
-                result=compensate_flexwave(doc,opt,progress)
+        if operation=='compensate':
+            if opt.get('basis')!='legacy8':
+                from .wavefront_compensation import compensate_wavefront
+                result=compensate_wavefront(doc,opt,progress)
             else:
-                result=compensate(native_document(doc),opt,progress)
+                compiled=native_document(doc)if physical else doc
+                result=compensate(compiled,opt,progress)
+                if not physical:return result
         else:
             compiled=native_document(doc)if physical else doc
-            result=analyze(compiled,progress)if operation=='analyze'else compensate(compiled,opt,progress)
+            result=analyze(compiled,progress)
             if not physical:return result
     elif operation=='trace'and physical:
         from .propagation import trace_model

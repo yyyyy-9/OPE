@@ -59,8 +59,8 @@ class Surface:
             raise ValueError('invalid surface geometry')
         if min(self.n_before,self.n_after,self.phase_radius_mm)<=0:
             raise ValueError('indices and phase normalization radius must be positive')
-        if len(self.phase_coeff_nm) not in (0,8):
-            raise ValueError('phase coefficients require exactly eight values')
+        if len(self.phase_coeff_nm) > 64:
+            raise ValueError('phase coefficients support 0..64 values (8 for legacy polynomial; other lengths for Zernike)')
         if self.kind not in ('refract','mirror') and (self.radius_mm or self.asphere or self.zernike_coeff_mm or self.grid_sag is not None):
             raise ValueError('this kind requires a plane')
         if self.grating_mode not in('reflection','transmission')or type(self.diffraction_efficiency)not in(int,float)or not np.isfinite(self.diffraction_efficiency)or not 0<=self.diffraction_efficiency<=1:

@@ -6,6 +6,7 @@ No changes to the verified surface/Snell/OPL operators are made here.
 """
 from dataclasses import dataclass
 import numpy as np
+from .arrays import Arrays
 from .models import Rays,System,rotation_xyz
 from .core import trace
 from .analysis import aim_fixed_pupil,paraxial_pupils,projected_pupil
@@ -24,6 +25,56 @@ class PupilAimingError(ValueError):
             finite=np.asarray(errors)[np.isfinite(errors)]
             self.diagnostics['max_finite_aim_error_mm']=float(finite.max())if len(finite)else None
         super().__init__(f'{message}: {len(indices)}/{len(targets)} numerical targets failed; not physical vignetting')
+
+
+def resolve_stop(system, source, declared=None, virtual_ids=()):
+    stop = declared or limiting_aperture(system, source, virtual_ids=virtual_ids)
+    if not any(s.id == stop for s in system.surfaces[:-1]):
+        raise ValueError(f'Unknown or terminal aperture stop {stop!r}')
+    return stop
+
+
+def pupil_mask(geometric, illuminated, scope):
+    if scope not in ('illuminated', 'full'):
+        raise ValueError(f'Unknown pupil scope {scope!r}')
+    clear = np.asarray(geometric, bool)
+    return clear & illuminated if scope == 'illuminated' else clear.copy()
+
+
+@dataclass
+class PupilLaunch:
+    rays: Rays
+    chief: Rays
+    geometric: np.ndarray
+    illuminated: np.ndarray
+
+    def select(self, mask):
+        r = self.rays
+        return Rays(r.position_mm[mask], r.direction[mask], opl_mm=r.opl_mm[mask],
+                    pupil_xy_mm=r.pupil_xy_mm[mask])
+
+
+def reference_distance(dp, dk, stop_radius, na_over_n, ops):
+    """Distance upstream to the auxiliary plane in the receiver frame (mm)."""
+    dk2 = ops.sum(ops.sum(dk*dk), axis=0)
+    focus = -ops.sum(ops.sum(dp*dk), axis=0)/dk2 if dk2 > 1e-20 else float('inf')
+    if abs(focus) > 5. and abs(focus) < float('inf'):
+        distance = abs(focus)
+    else:
+        distance = max(50., stop_radius/max(na_over_n, 1e-4))
+    return max(10., min(1e5, distance)), focus
+
+
+def referenced_path(position, direction, opl, index, center, chief_direction, afocal, ops):
+    """Eikonal at the same reference for performance, NumPy and differentiable solves."""
+    delta = center - position
+    if afocal:
+        denom = ops.sum(direction * chief_direction)
+        safe = ops.xp.where(abs(denom)>1e-12, denom, denom*0+1.)
+        distance = ops.sum(delta * chief_direction)/safe
+    else:
+        distance = ops.xp.sqrt(ops.sum(delta*delta))
+    return opl + index*distance
 
 
 @dataclass
@@ -48,6 +99,7 @@ class PupilState:
     source_type:str
     image_normal:tuple=(0.,0.,1.)
     afocal:bool=False
+    launch:PupilLaunch | None=None
 
     def defocus_center(self,defocus_mm=0.):
         if not defocus_mm:
@@ -63,15 +115,8 @@ class PupilState:
     def wavefront_nm(self,defocus_mm=0.):
         """Exit-plane eikonal relative to a declared spherical or afocal planar reference."""
         center=self.defocus_center(defocus_mm)
-        if self.afocal:
-            denom=np.sum(self.image_direction*self.chief_direction,axis=1)
-            safe=np.where(abs(denom)>1e-12,denom,1.)
-            proj=np.sum((center-self.pupil_position_mm)*self.chief_direction,axis=1)/safe
-            value=self.opl_at_pupil_mm+self.image_index*proj
-            if self.valid.any():value-=value[self.valid].mean()
-            return value*SCALE['mm_to_nm']
-        distance=np.linalg.norm(self.pupil_position_mm-center,axis=1)
-        value=self.opl_at_pupil_mm+self.image_index*distance
+        value=referenced_path(self.pupil_position_mm,self.image_direction,self.opl_at_pupil_mm,
+                              self.image_index,center,self.chief_direction,self.afocal,Arrays('numpy'))
         if self.valid.any():value-=value[self.valid].mean()
         return value*SCALE['mm_to_nm']
 
@@ -83,7 +128,14 @@ class PupilState:
 
 def limiting_aperture(system,source,virtual_ids=()):
     from .sequential_trace import trace_sequential_system
-    if source['kind']=='point' and not virtual_ids and not any(s.kind in('mirror','grating') or any(s.rotation_deg) for s in system.surfaces):
+    from .surface_primitives import has_freeform_terms
+    needs_general=bool(virtual_ids or any(
+        s.kind in('mirror','grating') or getattr(s,'profile','conic')in('cylinder_u','cylinder_v')
+        or (s.kind=='phase' and len(s.phase_coeff_nm) not in (0, 8))
+        or has_freeform_terms(s) or any(s.rotation_deg) or s.origin_mm[0] or s.origin_mm[1]
+        for s in system.surfaces
+    ))
+    if source['kind']=='point' and not needs_general:
         from .analysis import limiting_surface
         return limiting_surface(system,source['position'][2])
     base=rotation_xyz(source.get('rotation',[0.,0.,0.]))
@@ -128,6 +180,18 @@ def field_axes(source,field):
     return {'tangential':t,'sagittal':np.array([t[1],-t[0]])}
 
 
+def _point_illumination(source, local):
+    if source.get('sampling')=='hexapolar':
+        return local[:,2]>=np.cos(source['cone_half_angle_rad'])-1e-14
+    return ((abs(np.arctan2(local[:,0],local[:,2]))<=source['divergence_x_mrad']*.0005)
+            & (abs(np.arctan2(local[:,1],local[:,2]))<=source['divergence_y_mrad']*.0005))
+
+
+def _footprint_illumination(source, xy):
+    u,v=2*xy[:,0]/source['width_mm'],2*xy[:,1]/source['height_mm']
+    return (abs(u)<=1)&(abs(v)<=1) if source['shape']=='rectangle' else u*u+v*v<=1
+
+
 def _collimated_aim(system,source,field,targets,z,*,entrance_z_mm=None):
     origin,plane_rotation,launch_rotation=_source_frame(source,field)
     direction=launch_rotation[:,2]
@@ -165,8 +229,7 @@ def _collimated_aim(system,source,field,targets,z,*,entrance_z_mm=None):
     mapped,good=mapping(xy);error=np.linalg.norm(mapped-targets,axis=1)
     failed=~good|~np.isfinite(error)|(error>NUMERICS['pupil_aim_tolerance_mm'])
     if failed.any():raise PupilAimingError('Collimated pupil aiming did not converge',targets,failed,error)
-    aperture=source['shape'];u=2*xy[:,0]/source['width_mm'];v=2*xy[:,1]/source['height_mm']
-    illuminated=(abs(u)<=1)&(abs(v)<=1)if aperture=='rectangle'else u*u+v*v<=1
+    illuminated=_footprint_illumination(source,xy)
     return trace(system,rays(xy),strict=False),illuminated,error
 
 
@@ -177,11 +240,7 @@ def aimed_state(system,source,field,pupil,targets):
         result=aim_fixed_pupil(system,origin,targets,pupil['exit_z_mm'])
         directions=np.column_stack((result['slopes'],np.ones(len(targets))))
         directions/=np.linalg.norm(directions,axis=1)[:,None]
-        local=directions@launch
-        if source.get('sampling')=='hexapolar':
-            illuminated=local[:,2]>=np.cos(source['cone_half_angle_rad'])-1e-14
-        else:
-            illuminated=(abs(np.arctan2(local[:,0],local[:,2]))<=source['divergence_x_mrad']*.0005)&(abs(np.arctan2(local[:,1],local[:,2]))<=source['divergence_y_mrad']*.0005)
+        illuminated=_point_illumination(source,directions@launch)
         return result['result'],illuminated,result['error_mm']
     return _collimated_aim(system,source,field,np.asarray(targets),pupil['exit_z_mm'],entrance_z_mm=pupil.get('entrance_z_mm'))
 
@@ -256,23 +315,17 @@ def _aim_3d_stop(system,source,field,stop_id,targets_uv,*,virtual_ids=(),apertur
     mapped,good=mapping(param);error=np.linalg.norm(mapped-targets,axis=1)
     failed=~good|~np.isfinite(error)|(error>1e-5)
     if failed.any():raise PupilAimingError('3D STOP pupil aiming did not converge',targets,failed,error)
-    if is_point:
-        k_loc=(build_rays(param).direction)@launch_rotation
-        if source.get('sampling')=='hexapolar':
-            illuminated=k_loc[:,2]>=np.cos(source['cone_half_angle_rad'])-1e-14
-        else:
-            illuminated=(abs(np.arctan2(k_loc[:,0],k_loc[:,2]))<=source['divergence_x_mrad']*.0005)&(abs(np.arctan2(k_loc[:,1],k_loc[:,2]))<=source['divergence_y_mrad']*.0005)
-    else:
-        aperture=source['shape'];u=2*param[:,0]/source['width_mm'];v=2*param[:,1]/source['height_mm']
-        illuminated=(abs(u)<=1)&(abs(v)<=1)if aperture=='rectangle'else u*u+v*v<=1
-    head=trace_sequential_system(before,build_rays(param),virtual_ids=v_before,strict=False,check_apertures=apertures)
+    launch=build_rays(param)
+    illuminated=(_point_illumination(source,launch.direction@launch_rotation) if is_point
+                 else _footprint_illumination(source,param))
+    head=trace_sequential_system(before,launch,virtual_ids=v_before,strict=False,check_apertures=apertures)
     if at==len(system.surfaces)-1:
-        return head,illuminated,error,stop
+        return head,illuminated,error,launch
     after=System(system.surfaces[at+1:],system.wavelength_nm,stop.n_after)
     v_after=tuple(v for v in virtual_ids if v in {s.id for s in after.surfaces})
     weights=head.weight if apertures else np.ones(n_pts)
     tail=trace_sequential_system(after,Rays(head.position_mm,head.direction,weight=weights,opl_mm=head.opl_mm,pupil_xy_mm=targets),virtual_ids=v_after,strict=False,check_apertures=apertures)
-    return tail,illuminated,error,stop
+    return tail,illuminated,error,launch
 
 
 def _image_local_frame(surface,chief_dir_global):
@@ -285,15 +338,15 @@ def _image_local_frame(surface,chief_dir_global):
     return np.asarray(surface.origin_mm,float),np.column_stack((u_ax,v_ax,n_ax))
 
 
-def sample_general_pupil_state(system,source,field,*,stop_id,grid_size,pupil_fraction,wavelength_weight=1.,pupil_sampling='normalized_stop',virtual_ids=(),afocal_hint=False):
+def sample_general_pupil_state(system,source,field,*,stop_id,grid_size,pupil_fraction,wavelength_weight=1.,pupil_sampling='normalized_stop',virtual_ids=(),afocal_hint=False,pupil_scope='illuminated'):
     at=next((i for i,s in enumerate(system.surfaces)if s.id==stop_id),None)
     if at is None:raise ValueError('declared stop surface not found')
     stop=system.surfaces[at]
     r_stop_u=stop.aperture.width_mm/2.;r_stop_v=stop.aperture.height_mm/2.;r_stop=max(r_stop_u,r_stop_v)
     targets_norm,indices,axis_norm=sample_grid(grid_size,1.0,pupil_fraction)
     targets=np.column_stack((targets_norm[:,0]*r_stop_u,targets_norm[:,1]*r_stop_v))
-    result,illuminated,error,_=_aim_3d_stop(system,source,field,stop_id,targets,virtual_ids=virtual_ids,apertures=True)
-    chief,_,err_c,_=_aim_3d_stop(system,source,field,stop_id,np.zeros((1,2)),virtual_ids=virtual_ids,apertures=False)
+    result,illuminated,error,launch=_aim_3d_stop(system,source,field,stop_id,targets,virtual_ids=virtual_ids,apertures=True)
+    chief,_,err_c,chief_launch=_aim_3d_stop(system,source,field,stop_id,np.zeros((1,2)),virtual_ids=virtual_ids,apertures=False)
     if not chief.valid[0]:raise ValueError('Chief ray is blocked or fails to reach image surface')
     s_img=system.surfaces[-1]
     pos_img,basis_img=_image_local_frame(s_img,np.asarray(chief.direction[0],float))
@@ -302,12 +355,11 @@ def sample_general_pupil_state(system,source,field,*,stop_id,grid_size,pupil_fra
     chief_pos=(np.asarray(chief.position_mm[0],float)-pos_img)@basis_img
     chief_dir=np.asarray(chief.direction[0],float)@basis_img
     chief_dir/=np.linalg.norm(chief_dir)
-    valid=np.asarray(result.valid,bool)&illuminated
+    valid=pupil_mask(result.valid,illuminated,pupil_scope)
     na=float(result.output_index*np.max(np.linalg.norm(np.cross(img_dir[valid],chief_dir),axis=1)))if valid.any()else 0.
     dp=img_pos[valid]-chief_pos if valid.any() else np.zeros((1,3))
     dk=img_dir[valid]-chief_dir if valid.any() else np.zeros((1,3))
-    dk2=float(np.sum(dk*dk))
-    l_focus=-float(np.sum(dp*dk))/dk2 if dk2>1e-20 else float('inf')
+    r_ref,l_focus=reference_distance(dp,dk,r_stop,na/result.output_index,Arrays('numpy'))
     spot_span=float(np.max(np.linalg.norm(dp[:,:2],axis=1)))if len(dp)else 0.
     is_afocal=bool(afocal_hint or na<2e-4 or (na<5e-3 and abs(l_focus)>5000. and spot_span>0.25*min(r_stop_u,r_stop_v)))
     if is_afocal:
@@ -317,7 +369,6 @@ def sample_general_pupil_state(system,source,field,*,stop_id,grid_size,pupil_fra
         pupil_z=0.
         mode_name='afocal_exit_plane_eikonal'
     else:
-        r_ref=max(10.,min(1e5,abs(l_focus) if np.isfinite(l_focus) and abs(l_focus)>5. else max(50.,r_stop/max(na/result.output_index,1e-4))))
         pupil_z=-r_ref
         t_back=(pupil_z-img_pos[:,2])/np.where(abs(img_dir[:,2])>1e-12,img_dir[:,2],1.)
         pupil_pos=img_pos+t_back[:,None]*img_dir
@@ -329,7 +380,7 @@ def sample_general_pupil_state(system,source,field,*,stop_id,grid_size,pupil_fra
     xy=targets_norm*exit_r
     pupil_info=dict(stop_id=stop_id,stop_vertex_z_mm=float(stop.origin_mm[2]),entrance_z_mm=None,exit_z_mm=None if is_afocal else pupil_z,
                     exit_magnification=exit_r/max(r_stop,1e-12),exit_radius_mm=exit_r,sampling_mode=pupil_sampling,
-                    general_3d=True,virtual_ids=list(virtual_ids),afocal=is_afocal,
+                    general_3d=True,pupil_scope=pupil_scope,virtual_ids=list(virtual_ids),afocal=is_afocal,
                     definition='3D normalized STOP ray-aimed pupil state in local receiver frame')
     if not is_afocal and na>0:
         pupil_info['working_fnumber']=1./(2.*na)
@@ -344,7 +395,8 @@ def sample_general_pupil_state(system,source,field,*,stop_id,grid_size,pupil_fra
                    aiming_max_error_mm=float(max(error.max(),err_c.max())))
     return PupilState(field['id'],field['weight'],system.wavelength_nm,wavelength_weight,xy,indices,axis,valid,
                       img_pos,img_dir,pupil_pos,opl_pupil,chief_pos,chief_dir,result.output_index,reference,pupil_info,
-                      source['kind'],(0.,0.,1.),afocal=is_afocal)
+                      source['kind'],(0.,0.,1.),afocal=is_afocal,
+                      launch=PupilLaunch(launch,chief_launch,np.asarray(result.valid,bool),illuminated))
 
 
 def aim_normalized_pupil(system,source,field,pupil,coordinates):
@@ -386,10 +438,11 @@ def _working_fnumber(system,source,pupil):
     return 1/(2*na)
 
 
-def sample_pupil_state(system,source,field,*,stop_id,grid_size,pupil_fraction,wavelength_weight=1.,pupil_sampling='exit_plane',virtual_ids=(),afocal_hint=False):
+def sample_pupil_state(system,source,field,*,stop_id,grid_size,pupil_fraction,wavelength_weight=1.,pupil_sampling='exit_plane',virtual_ids=(),afocal_hint=False,pupil_scope='illuminated'):
     from .surface_primitives import has_freeform_terms
-    needs_3d=bool(virtual_ids or afocal_hint or any(
+    needs_3d=bool(pupil_sampling=='aimed_stop' or virtual_ids or afocal_hint or any(
         s.kind in('mirror','grating') or getattr(s,'profile','conic')in('cylinder_u','cylinder_v')
+        or (s.kind=='phase' and len(s.phase_coeff_nm) not in (0, 8))
         or has_freeform_terms(s) or any(s.rotation_deg) or s.origin_mm[0] or s.origin_mm[1]
         for s in system.surfaces
     ))
@@ -403,7 +456,8 @@ def sample_pupil_state(system,source,field,*,stop_id,grid_size,pupil_fraction,wa
     if needs_3d:
         return sample_general_pupil_state(system,source,field,stop_id=stop_id,grid_size=grid_size,
                                           pupil_fraction=pupil_fraction,wavelength_weight=wavelength_weight,
-                                          pupil_sampling=pupil_sampling,virtual_ids=virtual_ids,afocal_hint=afocal_hint)
+                                          pupil_sampling='aimed_stop',virtual_ids=virtual_ids,afocal_hint=afocal_hint,pupil_scope=pupil_scope)
+    pupil['pupil_scope']=pupil_scope
     pupil['sampling_mode']=pupil_sampling
     if pupil_sampling=='normalized_stop':
         _,_,stop=_stop_systems(system,pupil)
@@ -424,9 +478,9 @@ def sample_pupil_state(system,source,field,*,stop_id,grid_size,pupil_fraction,wa
         chief,chief_lit,_=aimed_state(system,source,field,pupil,np.zeros((1,2)))
         sampling='uniform Cartesian samples in actual exit plane, clipped by physical and source apertures'
     else:raise ValueError('Unknown pupil sampling measure')
-    if not chief.valid[0]or not chief_lit[0]:raise ValueError('Chief ray is blocked or outside the declared illumination')
+    if not chief.valid[0]or (pupil_scope=='illuminated' and not chief_lit[0]):raise ValueError('Chief ray is blocked or outside the declared illumination')
     position,length=projected_pupil(result,pupil['exit_z_mm'])
-    valid=np.asarray(result.valid)&illuminated
+    valid=pupil_mask(result.valid,illuminated,pupil_scope)
     reference=dict(mode='exit_plane_eikonal',pupil_z_mm=pupil['exit_z_mm'],sphere_center_mm=chief.position_mm[0].tolist(),
                    sign='ray OPL plus distance to converging reference center',removed_terms=['piston'],units='nm',
                    sampling=sampling,pupil_sampling=pupil_sampling,

@@ -115,6 +115,9 @@ export interface AnalysisResult {
     execution?: import('./execution.js').ExecutionRecord;
 }
 export interface InverseResult {
+    stop_id?: string;
+    stop_selection?: string;
+    sampling?: { pupil_scope: string; grid_size: number };
     execution?: import('./execution.js').ExecutionRecord;
     convergence?: {
         converged: boolean;
@@ -122,17 +125,34 @@ export interface InverseResult {
         tolerance: number;
         gradient_max: number;
         reason: string;
+        last_step_nm?: number;
     };
     schema_version: 'ope-compensation-v1';
-    phase_insert_index: number;
+    method?: string;
+    backend?: string;
+    converged?: boolean;
+    actuator?: {
+        mode: 'phase' | 'zernike_sag';
+        surface_id: string;
+        insert_index?: number | null;
+        auto_inserted?: boolean;
+        zernike_indexing?: string;
+        zernike_terms?: number;
+        norm_radius_mm?: number;
+        freeze_piston_tilt?: boolean;
+    };
+    phase_insert_index?: number | null;
     coeff_nm: number[];
-    phase_surface: Surface;
+    phase_surface?: Surface | null;
     objective_before_nm2: number;
     objective_after_nm2: number;
+    rms_before_nm?: number;
+    rms_after_nm?: number;
     gradient_max: number;
     closure_evaluations: number;
     fields: {
         field_id: string;
+        sampling?: { used: number; requested: number; geometric: number; illuminated: number };
         before_rms_nm: number;
         after_rms_nm: number;
         before_pv_nm: number;
@@ -141,18 +161,33 @@ export interface InverseResult {
         before_opd_nm: number[];
         after_opd_nm: number[];
     }[];
-    held_out: {
+    held_out?: {
         field_id: string;
         before_rms_nm: number;
         after_rms_nm: number;
         samples: number;
     }[];
-    optimizer: {
+    optimizer?: {
         iterations: number;
         iteration_limit: number;
         termination: string;
         gradient_converged?: boolean;
+        last_step_nm?: number;
     };
+    bidirectional_metrics?: {
+        field_index: number;
+        field_id: string;
+        max_backward_aim_error_mm: number;
+        basis_projection_rms_nm: number;
+        snell_gradient_rms_rad: number;
+        before_rms_nm: number;
+        after_rms_nm: number;
+        before_spot_rms_um: number;
+        after_spot_rms_um: number;
+        after_image_plane_spot_rms_um?: number;
+        after_closest_approach_rms_um?: number;
+    };
+    compensated_model?: Record<string, unknown> | null;
     status: string;
 }
 export interface OpticalEvent {

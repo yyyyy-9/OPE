@@ -714,6 +714,352 @@ public class OpeZemaxBridge
         }finally{tool.Close();}
         Stage("NATIVE_TRACE_DONE");
     }
+    static void SetNscMaterial(ZOSAPI.IOpticalSystem s,ZOSAPI.Editors.NCE.INCERow row,Dictionary<string,object> mat)
+    {
+        row.MaterialCell.MakeSolveFixed();
+        if(mat==null){row.Material="";return;}
+        string kind=mat.ContainsKey("kind")?Convert.ToString(mat["kind"]):"air";
+        if(kind=="air"){row.Material="";return;}
+        if(kind=="mirror"){row.Material="MIRROR";return;}
+        if(kind=="absorb"){row.Material="ABSORB";return;}
+        if(kind=="catalog"){
+            string cat=mat.ContainsKey("catalog")&&mat["catalog"]!=null?Convert.ToString(mat["catalog"]).Trim():"";
+            if(cat!=""&&!s.SystemData.MaterialCatalogs.IsCatalogInUse(cat)&&!s.SystemData.MaterialCatalogs.AddCatalog(cat))
+                throw new Exception("NSC material catalog unavailable: "+cat);
+            row.Material=Convert.ToString(mat["name"]);
+            return;
+        }
+        if(kind=="model_glass"){
+            var solve=row.MaterialCell.CreateSolveType(ZOSAPI.Editors.SolveType.MaterialModel);
+            var glass=solve._S_MaterialModel;
+            glass.IndexNd=N(mat["nd"]);
+            glass.AbbeVd=mat.ContainsKey("vd")?N(mat["vd"]):0.0;
+            glass.dPgF=mat.ContainsKey("dpgf")?N(mat["dpgf"]):0.0;
+            row.MaterialCell.SetSolveData(solve);
+            return;
+        }
+        throw new Exception("Unsupported NSC material kind: "+kind);
+    }
+    static void SetNscFaceCoatings(ZOSAPI.Editors.NCE.INCERow row,Dictionary<string,object> coats)
+    {
+        if(coats==null||coats.Count==0)return;
+        var cs=row.CoatScatterData;
+        if(cs==null||!cs.IsCoatScatterAvailable)return;
+        for(int f=0;f<cs.NumberOfFaces;f++){
+            var fd=cs.GetFaceData(f);
+            if(fd==null||!fd.IsValid||fd.IsReadOnly)continue;
+            string fname=fd.FaceName??"";
+            foreach(var kv in coats){
+                string k=kv.Key;
+                string val=kv.Value==null?"":Convert.ToString(kv.Value).Trim();
+                if(String.Equals(k,"All",StringComparison.OrdinalIgnoreCase)||
+                   fname.IndexOf(k,StringComparison.OrdinalIgnoreCase)>=0){
+                    fd.Coating=val;
+                }
+            }
+        }
+    }
+    static void SaveCsvMatrix(string path,double[,] mat)
+    {
+        int rows=mat.GetLength(0),cols=mat.GetLength(1);
+        using(var sw=new StreamWriter(path,false,new System.Text.UTF8Encoding(false))){
+            for(int r=0;r<rows;r++){
+                for(int c=0;c<cols;c++){if(c>0)sw.Write(',');sw.Write(D(mat[r,c]));}
+                sw.WriteLine();
+            }
+        }
+    }
+    static List<object> ReadNscTable(ZOSAPI.IOpticalSystem s)
+    {
+        var list=new List<object>();
+        var nce=s.NCE;
+        for(int i=1;i<=nce.NumberOfObjects;i++){
+            var r=nce.GetObjectAt(i);
+            var faces=new List<object>();
+            var cs=r.CoatScatterData;
+            if(cs!=null&&cs.IsCoatScatterAvailable){
+                for(int f=0;f<cs.NumberOfFaces;f++){
+                    var fd=cs.GetFaceData(f);
+                    if(fd!=null&&fd.IsValid)faces.Add(new Dictionary<string,object>{{"index",f},{"name",fd.FaceName},{"coating",fd.Coating}});
+                }
+            }
+            list.Add(new Dictionary<string,object>{
+                {"object_number",i},{"type_name",r.TypeName},{"comment",r.Comment},{"material",r.Material},
+                {"position_mm",new[]{r.XPosition,r.YPosition,r.ZPosition}},
+                {"tilt_xyz_deg",new[]{r.TiltAboutX,r.TiltAboutY,r.TiltAboutZ}},
+                {"faces",faces}
+            });
+        }
+        return list;
+    }
+    static void BuildNsc(ZOSAPI.IOpticalSystem s,Dictionary<string,object> request,string modelPath,string output)
+    {
+        var spec=Obj(request["nsc_spec"]);
+        s.New(false);
+        if(!s.MakeNonSequential())throw new Exception("Failed to switch OpticStudio system to Non-Sequential mode");
+        s.SystemData.TitleNotes.Title=spec.ContainsKey("name")?Convert.ToString(spec["name"]):"OPE NSC Export";
+
+        var cats=s.SystemData.MaterialCatalogs;
+        if(spec.ContainsKey("glass_catalogs")&&spec["glass_catalogs"]!=null){
+            foreach(object cv in Arr(spec["glass_catalogs"])){
+                string cn=Convert.ToString(cv).Trim();
+                if(cn!=""&&!cats.IsCatalogInUse(cn))cats.AddCatalog(cn);
+            }
+        }
+
+        // Wavelengths
+        var waves=Arr(spec["wavelengths_nm"]);
+        var weights=spec.ContainsKey("wavelength_weights")&&spec["wavelength_weights"]!=null?Arr(spec["wavelength_weights"]):null;
+        var wData=s.SystemData.Wavelengths;
+        while(wData.NumberOfWavelengths>1)wData.RemoveWavelength(wData.NumberOfWavelengths);
+        for(int wi=0;wi<waves.Length;wi++){
+            double wUm=N(waves[wi])/1000.0;
+            double wt=(weights!=null&&wi<weights.Length)?N(weights[wi]):1.0;
+            if(wi==0){var w1=wData.GetWavelength(1);w1.Wavelength=wUm;w1.Weight=wt;}
+            else wData.AddWavelength(wUm,wt);
+        }
+        int priW=spec.ContainsKey("primary_wavelength_index")?Convert.ToInt32(spec["primary_wavelength_index"]):1;
+        if(priW>=1&&priW<=wData.NumberOfWavelengths)wData.GetWavelength(priW).MakePrimary();
+
+        // Polarization
+        var polSpec=Obj(spec["polarization"]);
+        var pol=s.SystemData.Polarization;
+        pol.Unpolarized=Convert.ToBoolean(polSpec["unpolarized"]);
+        pol.Jx=N(polSpec["jx"]);pol.Jy=N(polSpec["jy"]);
+        pol.XPhase=N(polSpec["x_phase_deg"]);pol.YPhase=N(polSpec["y_phase_deg"]);
+        pol.ConvertThinFilmPhaseToRayEquivalent=Convert.ToBoolean(polSpec["convert_thin_film_phase"]);
+
+        // Non-sequential trace limits
+        var nsdSpec=Obj(spec["nsc_settings"]);
+        var nsd=s.SystemData.NonSequentialData;
+        nsd.MaximumIntersectionsPerRay=Convert.ToInt32(nsdSpec["max_intersections_per_ray"]);
+        nsd.MaximumSegmentsPerRay=Convert.ToInt32(nsdSpec["max_segments_per_ray"]);
+        nsd.MinimumRelativeRayIntensity=N(nsdSpec["min_relative_ray_intensity"]);
+        nsd.MinimumAbsoluteRayIntensity=N(nsdSpec["min_absolute_ray_intensity"]);
+        nsd.SimpleRaySplitting=Convert.ToBoolean(nsdSpec["simple_ray_splitting"]);
+        nsd.GlueDistanceInLensUnits=N(nsdSpec["glue_distance_mm"]);
+
+        var nce=s.NCE;
+        var objSpecs=Arr(spec["objects"]);
+        var detectorObjNums=new List<int>();
+        var detectorMeta=new Dictionary<int,Dictionary<string,object>>();
+
+        for(int idx=0;idx<objSpecs.Length;idx++){
+            var o=Obj(objSpecs[idx]);
+            var row=(idx==0)?nce.GetObjectAt(1):nce.AddObject();
+            string oType=Convert.ToString(o["nsc_type"]);
+            var zType=(ZOSAPI.Editors.NCE.ObjectType)Enum.Parse(typeof(ZOSAPI.Editors.NCE.ObjectType),oType);
+            if(!row.ChangeType(row.GetObjectTypeSettings(zType)))throw new Exception("NSC object ChangeType rejected: "+oType);
+            row.Comment=Convert.ToString(o["comment"]);
+            var pos=Arr(o["position_mm"]);
+            var tilt=Arr(o["tilt_xyz_deg"]);
+            row.XPosition=N(pos[0]);row.YPosition=N(pos[1]);row.ZPosition=N(pos[2]);
+            row.TiltAboutX=N(tilt[0]);row.TiltAboutY=N(tilt[1]);row.TiltAboutZ=N(tilt[2]);
+            var p=Obj(o["parameters"]);
+
+            if(oType=="SourceRectangle"||oType=="SourceEllipse"||oType=="SourcePoint"){
+                if(oType=="SourceRectangle"){
+                    var sr=(ZOSAPI.Editors.NCE.IObjectSourceRectangle)row.ObjectData;
+                    sr.XHalfWidth=N(p["x_half_width_mm"]);sr.YHalfWidth=N(p["y_half_width_mm"]);sr.SourceDistance=N(p["source_distance_mm"]);
+                }else if(oType=="SourceEllipse"){
+                    var se=(ZOSAPI.Editors.NCE.IObjectSourceEllipse)row.ObjectData;
+                    se.XHalfWidth=N(p["x_half_width_mm"]);se.YHalfWidth=N(p["y_half_width_mm"]);se.SourceDistance=N(p["source_distance_mm"]);
+                }else{
+                    var sp=(ZOSAPI.Editors.NCE.IObjectSourcePoint)row.ObjectData;
+                    sp.ConeAngle=N(p["cone_angle_deg"]);
+                }
+                var sc=(ZOSAPI.Editors.NCE.IObjectSources)row.ObjectData;
+                sc.NumberOfLayoutRays=Convert.ToInt32(p["layout_rays"]);
+                sc.NumberOfAnalysisRays=Convert.ToInt32(p["analysis_rays"]);
+                sc.Power=N(p["power"]);
+                sc.WaveNumber=Convert.ToInt32(p["wave_number"]);
+                var sd=row.SourcesData;
+                var spol=Obj(p["polarization"]);
+                sd.RandomPolarization=Convert.ToBoolean(spol["unpolarized"]);
+                sd.Jx=N(spol["jx"]);sd.Jy=N(spol["jy"]);
+                sd.XPhase=N(spol["x_phase_deg"]);sd.YPhase=N(spol["y_phase_deg"]);
+                sd.CoherenceLength=N(p["coherence_length_mm"]);
+                string sm=Convert.ToString(p["sampling_method"]);
+                sd.SamplingMethod=String.Equals(sm,"Random",StringComparison.OrdinalIgnoreCase)?ZOSAPI.Editors.NCE.SourceSamplingMethod.Random:ZOSAPI.Editors.NCE.SourceSamplingMethod.Sobol;
+            }else if(oType=="StandardLens"){
+                var sl=(ZOSAPI.Editors.NCE.IObjectStandardLens)row.ObjectData;
+                sl.Radius1=N(p["radius1_mm"]);sl.Conic1=N(p["conic1"]);sl.Clear1=N(p["clear1_mm"]);sl.Edge1=N(p["edge1_mm"]);
+                sl.Thickness=N(p["thickness_mm"]);
+                sl.Radius2=N(p["radius2_mm"]);sl.Conic2=N(p["conic2"]);sl.Clear2=N(p["clear2_mm"]);sl.Edge2=N(p["edge2_mm"]);
+                SetNscMaterial(s,row,Obj(o["material"]));
+                SetNscFaceCoatings(row,Obj(o["face_coatings"]));
+            }else if(oType=="EvenAsphereLens"){
+                var ea=(ZOSAPI.Editors.NCE.IObjectEvenAsphereLens)row.ObjectData;
+                ea.Radius1=N(p["radius1_mm"]);ea.Conic1=N(p["conic1"]);ea.Clear1=N(p["clear1_mm"]);ea.Edge1=N(p["edge1_mm"]);
+                ea.Thickness=N(p["thickness_mm"]);
+                ea.Radius2=N(p["radius2_mm"]);ea.Conic2=N(p["conic2"]);ea.Clear2=N(p["clear2_mm"]);ea.Edge2=N(p["edge2_mm"]);
+                var a1=Arr(p["asphere1_r4_to_r16"]);var a2=Arr(p["asphere2_r4_to_r16"]);
+                ea.Coeff1OnRPower2=0.0;ea.Coeff1OnRPower4=N(a1[0]);ea.Coeff1OnRPower6=N(a1[1]);ea.Coeff1OnRPower8=N(a1[2]);
+                ea.Coeff1OnRPower10=N(a1[3]);ea.Coeff1OnRPower12=N(a1[4]);ea.Coeff1OnRPower14=N(a1[5]);ea.Coeff1OnRPower16=N(a1[6]);
+                ea.Coeff2OnRPower2=0.0;ea.Coeff2OnRPower4=N(a2[0]);ea.Coeff2OnRPower6=N(a2[1]);ea.Coeff2OnRPower8=N(a2[2]);
+                ea.Coeff2OnRPower10=N(a2[3]);ea.Coeff2OnRPower12=N(a2[4]);ea.Coeff2OnRPower14=N(a2[5]);ea.Coeff2OnRPower16=N(a2[6]);
+                SetNscMaterial(s,row,Obj(o["material"]));
+                SetNscFaceCoatings(row,Obj(o["face_coatings"]));
+            }else if(oType=="CylinderVolume"){
+                var cv=(ZOSAPI.Editors.NCE.IObjectCylinderVolume)row.ObjectData;
+                cv.FrontR=N(p["front_r_mm"]);cv.BackR=N(p["back_r_mm"]);cv.ZLength=N(p["z_length_mm"]);
+                SetNscMaterial(s,row,Obj(o["material"]));
+                SetNscFaceCoatings(row,Obj(o["face_coatings"]));
+            }else if(oType=="Cylinder2Volume"){
+                var c2=(ZOSAPI.Editors.NCE.IObjectCylinder2Volume)row.ObjectData;
+                c2.RadiusA=N(p["radius_a_mm"]);c2.ZLength=N(p["z_length_mm"]);
+                c2.FrontAngleAlongX=N(p["front_angle_x_deg"]);c2.FrontAngleAlongY=N(p["front_angle_y_deg"]);
+                c2.BackAngleAlongX=N(p["back_angle_x_deg"]);c2.BackAngleAlongY=N(p["back_angle_y_deg"]);
+                SetNscMaterial(s,row,Obj(o["material"]));
+                SetNscFaceCoatings(row,Obj(o["face_coatings"]));
+            }else if(oType=="RectangularVolume"){
+                var rv=(ZOSAPI.Editors.NCE.IObjectRectangularVolume)row.ObjectData;
+                rv.X1HalfWidth=N(p["x1_half_width_mm"]);rv.Y1HalfWidth=N(p["y1_half_width_mm"]);rv.ZLength=N(p["z_length_mm"]);
+                rv.X2HalfWidth=N(p["x2_half_width_mm"]);rv.Y2HalfWidth=N(p["y2_half_width_mm"]);
+                rv.FrontXAngle=N(p["front_x_angle_deg"]);rv.FrontYAngle=N(p["front_y_angle_deg"]);
+                rv.RearXAngle=N(p["rear_x_angle_deg"]);rv.RearYAngle=N(p["rear_y_angle_deg"]);
+                SetNscMaterial(s,row,Obj(o["material"]));
+                SetNscFaceCoatings(row,Obj(o["face_coatings"]));
+            }else if(oType=="StandardSurface"){
+                var ss=(ZOSAPI.Editors.NCE.IObjectStandardSurface)row.ObjectData;
+                ss.Radius=N(p["radius_mm"]);ss.Conic=N(p["conic"]);
+                ss.MaxAperture=N(p["max_aperture_mm"]);ss.MinAperture=N(p["min_aperture_mm"]);
+                SetNscMaterial(s,row,Obj(o["material"]));
+                SetNscFaceCoatings(row,Obj(o["face_coatings"]));
+            }else if(oType=="DetectorRectangle"){
+                var dr=(ZOSAPI.Editors.NCE.IObjectDetectorRectangle)row.ObjectData;
+                dr.XHalfWidth=N(p["x_half_width_mm"]);dr.YHalfWidth=N(p["y_half_width_mm"]);
+                dr.NumberXPixels=Convert.ToInt32(p["pixels_x"]);dr.NumberYPixels=Convert.ToInt32(p["pixels_y"]);
+                dr.DataType=Convert.ToInt32(p["data_type"]);dr.Color=Convert.ToInt32(p["color"]);
+                dr.FrontOnly=Convert.ToInt32(p["front_only"]);dr.Polarization=Convert.ToInt32(p["polarization"]);
+                SetNscMaterial(s,row,Obj(o["material"]));
+                detectorObjNums.Add(row.ObjectNumber);
+                detectorMeta[row.ObjectNumber]=o;
+            }else{
+                throw new Exception("Unsupported NSC object type in bridge: "+oType);
+            }
+        }
+
+        s.UpdateStatus();
+        s.SaveAs(modelPath);
+        if(!s.LoadFile(modelPath,false))throw new Exception("Saved NSC ZMX failed reopen check: "+modelPath);
+        Save(output,"nsc_readback.json",new { objects=ReadNscTable(s) });
+        Stage("NSC_READBACK_DONE");
+
+        bool doTrace=request.ContainsKey("trace_nsc")&&Convert.ToBoolean(request["trace_nsc"]);
+        bool doZrd=request.ContainsKey("zrd_summary")&&Convert.ToBoolean(request["zrd_summary"]);
+        if(doTrace||doZrd){
+            var sw=System.Diagnostics.Stopwatch.StartNew();
+            var rt=s.Tools.OpenNSCRayTrace();
+            rt.ClearDetectors(0);
+            rt.SplitNSCRays=Convert.ToBoolean(nsdSpec["split_nsc_rays"]);
+            rt.ScatterNSCRays=false;
+            rt.UsePolarization=Convert.ToBoolean(nsdSpec["use_polarization"]);
+            rt.IgnoreErrors=true;
+            string zrdFile="ope_nsc_trace.ZRD";
+            if(doZrd){
+                rt.SaveRays=true;rt.SaveRaysFile=zrdFile;
+                rt.ZRDFormat=ZOSAPI.Tools.RayTrace.ZRDFormatType.UncompressedFullData;
+            }
+            rt.RunAndWaitForCompletion();
+            sw.Stop();
+            bool ok=rt.Succeeded;string err=rt.ErrorMessage;
+            rt.Close();
+            if(!ok)throw new Exception("NSC Ray Trace failed: "+err);
+            s.SaveAs(modelPath);
+
+            var detResults=new List<object>();
+            bool exportCsv=request.ContainsKey("export_detector_csv")&&Convert.ToBoolean(request["export_detector_csv"]);
+            var nceCur=s.NCE;
+            foreach(int dnum in detectorObjNums){
+                double[,] inc=nceCur.GetAllDetectorDataSafe(dnum,0);
+                double[,] cohP=nceCur.GetAllCoherentDataSafe(dnum,ZOSAPI.Editors.NCE.DetectorDataType.Power);
+                double[,] cohR=nceCur.GetAllCoherentDataSafe(dnum,ZOSAPI.Editors.NCE.DetectorDataType.Real);
+                double[,] cohI=nceCur.GetAllCoherentDataSafe(dnum,ZOSAPI.Editors.NCE.DetectorDataType.Imaginary);
+                double sumInc=0,sumCoh=0,maxCoh=0;int nz=0;
+                for(int r=0;r<inc.GetLength(0);r++)for(int c=0;c<inc.GetLength(1);c++){
+                    sumInc+=inc[r,c];sumCoh+=cohP[r,c];if(cohP[r,c]>maxCoh)maxCoh=cohP[r,c];if(inc[r,c]>0)nz++;
+                }
+                string sid=Convert.ToString(Arr(detectorMeta[dnum]["source_ids"])[0]);
+                var rec=new Dictionary<string,object>{
+                    {"object_number",dnum},{"detector_id",sid},{"rows",inc.GetLength(0)},{"cols",inc.GetLength(1)},
+                    {"nonzero_pixels",nz},{"sum_incoherent_power",sumInc},{"sum_coherent_power",sumCoh},{"max_coherent_pixel_power",maxCoh}
+                };
+                if(exportCsv){
+                    SaveCsvMatrix(Path.Combine(output,sid+"_incoh_power.csv"),inc);
+                    SaveCsvMatrix(Path.Combine(output,sid+"_coh_power.csv"),cohP);
+                    SaveCsvMatrix(Path.Combine(output,sid+"_coh_real.csv"),cohR);
+                    SaveCsvMatrix(Path.Combine(output,sid+"_coh_imag.csv"),cohI);
+                }
+                detResults.Add(rec);
+            }
+            Save(output,"nsc_trace.json",new { succeeded=ok,elapsed_s=sw.Elapsed.TotalSeconds,detectors=detResults });
+            Stage("NSC_TRACE_DONE");
+
+            if(doZrd&&detectorObjNums.Count>0){
+                int targetDet=detectorObjNums[detectorObjNums.Count-1];
+                var dSpec=detectorMeta[targetDet];
+                int dFrontOnly=Convert.ToInt32(Obj(dSpec["parameters"])["front_only"]);
+                var dTilt=Arr(dSpec["tilt_xyz_deg"]);
+                double dtx=N(dTilt[0])*Math.PI/180.0,dty=N(dTilt[1])*Math.PI/180.0;
+                double dnx=Math.Sin(dty),dny=-Math.Sin(dtx)*Math.Cos(dty),dnz=Math.Cos(dtx)*Math.Cos(dty);
+                string zrdPath=Path.Combine(Path.GetDirectoryName(modelPath),zrdFile);
+                var zrd=s.Tools.OpenRayDatabaseReader();
+                zrd.ZRDFile=zrdPath;
+                zrd.RunAndWaitForCompletion();
+                var res=zrd.GetResults();
+                int launched=0;double totPow=0.0;
+                var routeStats=new Dictionary<string,Dictionary<string,object>>();
+                while(res.ReadNextRay()){
+                    launched++;
+                    int nSeg=res.NumSegments;
+                    var sObj=new int[nSeg+2];var sFace=new int[nSeg+2];var sPar=new int[nSeg+2];var sOpl=new double[nSeg+2];
+                    int sIdx=-1;
+                    while(res.ReadNextRaySegment()){
+                        sIdx++;
+                        if(sIdx<sObj.Length){sObj[sIdx]=res.HitObject;sFace[sIdx]=res.HitFace;sPar[sIdx]=res.SegmentParent;sOpl[sIdx]=res.OpticalPathLU;}
+                        if(res.HitObject==targetDet){
+                            if(dFrontOnly==1&&(res.L*dnx+res.M*dny+res.N*dnz)<=0.0)continue;
+                            var chain=new List<string>();double cumOpl=0.0;int cur=sIdx,guard=0;
+                            while(cur>0&&cur<sObj.Length&&guard++<200){
+                                cumOpl+=sOpl[cur];
+                                chain.Add(String.Format(CultureInfo.InvariantCulture,"O{0}f{1}",sObj[cur],sFace[cur]));
+                                cur=sPar[cur];
+                            }
+                            chain.Reverse();
+                            string rkey=String.Join("->",chain.ToArray());
+                            totPow+=res.Intensity;
+                            Dictionary<string,object> st;
+                            if(!routeStats.TryGetValue(rkey,out st)){
+                                st=new Dictionary<string,object>{
+                                    {"route",rkey},{"hits",0},{"sum_intensity",0.0},
+                                    {"sample_cum_opl_mm",cumOpl},
+                                    {"sample_pos_mm",new[]{res.X,res.Y,res.Z}},
+                                    {"sample_dir",new[]{res.L,res.M,res.N}},
+                                    {"sample_phase_ex_rad",Math.Atan2(res.EXI,res.EXR)},
+                                    {"sample_phase_at_rad",res.PhaseAt}
+                                };
+                                routeStats[rkey]=st;
+                            }
+                            st["hits"]=Convert.ToInt32(st["hits"])+1;
+                            st["sum_intensity"]=N(st["sum_intensity"])+res.Intensity;
+                        }
+                    }
+                }
+                zrd.Close();
+                var sorted=new List<Dictionary<string,object>>(routeStats.Values);
+                sorted.Sort(delegate(Dictionary<string,object> a,Dictionary<string,object> b){return N(b["sum_intensity"]).CompareTo(N(a["sum_intensity"]));});
+                var topRoutes=new List<object>();
+                for(int ri=0;ri<sorted.Count&&ri<50;ri++){
+                    var st=sorted[ri];
+                    st["power_share"]=totPow>0?N(st["sum_intensity"])/totPow:0.0;
+                    topRoutes.Add(st);
+                }
+                Save(output,"nsc_zrd_routes.json",new { detector_object=targetDet,launched_rays=launched,total_routes=sorted.Count,total_detected_power=totPow,routes=topRoutes });
+                Stage("NSC_ZRD_DONE");
+            }
+        }
+    }
     [MethodImpl(MethodImplOptions.NoInlining)]
     static int Run(string output)
     {
@@ -724,7 +1070,9 @@ public class OpeZemaxBridge
             app=connection.CreateNewApplication();if(app==null||!app.IsValidLicenseForAPI)throw new Exception("No valid API license");
             Save(output,"connection.json",new { valid_license=app.IsValidLicenseForAPI,own_standalone_instance=true,version=app.ZOSMajorVersion+"."+app.ZOSMinorVersion+"."+app.ZOSSPVersion });
             var s=app.PrimarySystem;string model=Convert.ToString(request["model_path"]);
-            if(Convert.ToString(request["operation"])=="build")Build(s,Obj(request["exchange"]),model);
+            string op=Convert.ToString(request["operation"]);
+            if(op=="build_nsc"){BuildNsc(s,request,model,output);return 0;}
+            if(op=="build")Build(s,Obj(request["exchange"]),model);
             else{
                 if(!s.LoadFile(model,false))throw new Exception("OpticStudio failed to load model (check COAT/GLAS catalog definitions): "+model);
                 if(request.ContainsKey("config")&&request["config"]!=null){

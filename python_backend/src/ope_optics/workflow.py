@@ -1,6 +1,6 @@
 """Sequential analysis and nonlinear common-phase compensation workflows."""
 from dataclasses import replace
-import hashlib,json
+import copy,hashlib,json
 import numpy as np
 from .models import Rays,Surface,System,Aperture
 from .io import system_from_dict,system_to_dict
@@ -162,12 +162,30 @@ def safe_phase_plane(system,stop_id):
     return replace(system,surfaces=tuple(faces)),phase
 
 
-@recorded('compensate')
 def compensate(document,options=None,progress=None):
-    """Nonlinear common phase: multi-field fixed actual pupil coordinates, CPU AD."""
-    import torch
-    torch.set_num_threads(1)
-    options=options or {};doc,base=prepare_document(document);cfg=doc['analysis']
+    # Preserve the historical fixed-exit-pupil experiment as an explicit, replayable basis.
+    return _legacy_compensate(document,dict(options or {},basis='legacy8'),progress)
+
+
+@recorded('compensate')
+def _legacy_compensate(document,options=None,progress=None):
+    """Common internal phase compensation: direct Fermat pupil-mapping, direct-Newton re-trace, or CPU AD L-BFGS."""
+    options=options or {}
+    # Fail fast if caller explicitly requested generalized wavefront-compensation options unsupported by legacy 8-term path
+    if options.get('actuator') not in (None, 'phase'):
+        raise ValueError("workflow.compensate only supports legacy 8-term ideal phase; use api.execute('compensate', ...) or wavefront_compensation.compensate_wavefront for actuator=" + repr(options.get('actuator')))
+    if options.get('surface_id') is not None:
+        raise ValueError("workflow.compensate auto-inserts 'compensation_phase' and does not accept surface_id; use api.execute('compensate', ...) or wavefront_compensation.compensate_wavefront")
+    if options.get('zernike_terms') not in (None, 8):
+        raise ValueError("workflow.compensate only supports 8 polynomial modes; use api.execute('compensate', ...) or wavefront_compensation.compensate_wavefront for arbitrary zernike_terms")
+    if options.get('zernike_indexing') not in (None, 'fringe'):
+        raise ValueError("workflow.compensate only supports legacy 8-term Fringe-ordered modes; use api.execute('compensate', ...) or wavefront_compensation.compensate_wavefront")
+    if options.get('method') == 'bidirectional':
+        raise ValueError("method='bidirectional' requires api.execute('compensate', ...) or wavefront_compensation.bidirectional_backtrace_phase")
+    for gen_key in ('norm_radius_mm', 'freeze_piston_tilt', 'pupil_fraction', 'field_index', 'pupil_scope'):
+        if options.get(gen_key) is not None:
+            raise ValueError(f"workflow.compensate does not support {gen_key!r}; use api.execute('compensate', ...) or wavefront_compensation.compensate_wavefront")
+    doc,base=prepare_document(document);cfg=doc['analysis']
     if len(cfg['wavelengths_nm'])!=1:raise ValueError('compensation currently requires a single declared wavelength')
     base=wavelength_system(base,cfg['wavelengths_nm'][0],doc.get('dispersion'))
     if any(s.id=='compensation_phase' for s in base.surfaces):raise ValueError('remove or rename the applied compensation_phase before fitting another one')
@@ -184,55 +202,170 @@ def compensate(document,options=None,progress=None):
         else:xy_field=xy
         fields.append((f,center,xy_field,wf['aiming_slopes'],target))
         nominal.append(wf)
-    # First-order fixed nominal-ray phase response, independently solved by
+    # First-order fixed nominal-ray Fermat pupil-mapping phase response, independently solved by
     # NumPy least squares and then re-traced through the actual phase surface.
     from .analysis import _rays
     from .phase import evaluate_phase
+    ph_slot=next(i for i,s in enumerate(system.surfaces) if s.id==phase.id)
     design=[];rhs=[]
     for (f,center,p,initial,_),w0 in zip(fields,nominal):
         nominal_trace=trace(system,_rays(f['origin_mm'],initial),history=True,strict=False)
-        hit=nominal_trace.history[next(i for i,s in enumerate(system.surfaces) if s.id==phase.id)]['position_mm']
+        hit=nominal_trace.history[ph_slot]['position_mm']
         basis=evaluate_phase(hit[:,0],hit[:,1],np.eye(8),phase.phase_radius_mm,Arrays('numpy'))[0]*1e6
         basis-=basis.mean(axis=0);design.append(basis/np.sqrt(len(p)*len(fields)));rhs.append(np.asarray(w0['opd_nm'])/np.sqrt(len(p)*len(fields)))
-    linear_coeff=np.linalg.lstsq(np.vstack(design),-np.concatenate(rhs),rcond=None)[0]
-    theta=torch.zeros(8,dtype=torch.float64,requires_grad=True)
-    method=options.get('method','torch-lbfgs');iterations=options.get('max_iterations',35)
+    A_lin=np.vstack(design);b_lin=-np.concatenate(rhs)
+    method=options['method'];iterations=options.get('max_iterations',35)
     if type(iterations) is not int or not 1<=iterations<=120:raise ValueError('iterations in 1..120 required')
     regularization=float(options.get('regularization',1e-8));evaluations=0
     if regularization<0 or not np.isfinite(regularization):raise ValueError('invalid regularization')
-    def objective(coeff):
-        loss=coeff.square().sum()*regularization
-        for f,center,p,initial,target in fields:
-            wf=fixed_grid_wavefront(system,f['origin_mm'],p,pupil['exit_z_mm'],center,backend='torch',initial=initial,
-                overrides={phase.id:{'phase_coeff_nm':coeff}})
-            if not bool(wf['valid'].all()):raise ValueError('compensation changed pupil clipping')
-            loss=loss+wf['opd_nm'].square().mean()/len(fields)
-        return loss
-    before=float(objective(theta).detach());trace_values=[]
-    if method=='torch-lbfgs':
-        optimizer=torch.optim.LBFGS([theta],max_iter=iterations,history_size=10,line_search_fn='strong_wolfe',tolerance_grad=1e-7,tolerance_change=1e-11)
-        def closure():
-            nonlocal evaluations
-            optimizer.zero_grad(set_to_none=True);loss=objective(theta);loss.backward();evaluations+=1;trace_values.append(float(loss.detach()))
-            if progress:progress({'phase':'inverse','evaluations':evaluations,'loss_nm2':trace_values[-1]})
+    warm_start=bool(options.get('warm_start',False))
+    if regularization>0:
+        linear_coeff=np.linalg.solve(A_lin.T@A_lin+regularization*np.eye(8),A_lin.T@b_lin)
+    else:
+        linear_coeff=np.linalg.lstsq(A_lin,b_lin,rcond=None)[0]
+
+    before=float(np.mean([w0['rms_nm']**2 for w0 in nominal]))
+
+    def _eval_numpy_loss(c_vec):
+        loss_val=float(np.sum(c_vec**2))*regularization
+        wfs=[]
+        for (f,center,p,initial,_),_ in zip(fields,nominal):
+            wf_c=fixed_grid_wavefront(system,f['origin_mm'],p,pupil['exit_z_mm'],center,overrides={phase.id:{'phase_coeff_nm':c_vec}},initial=initial)
+            if not bool(np.asarray(wf_c['valid']).all()):raise ValueError('compensation changed pupil clipping')
+            loss_val+=float(np.mean(np.asarray(wf_c['opd_nm'],float)**2))/len(fields)
+            wfs.append(wf_c)
+        return loss_val,wfs
+
+    if method in ('direct-fermat','direct-newton'):
+        backend_name='numpy-cpu-float64'
+        tol_step=1e-6
+        if method=='direct-fermat':
+            coeff=linear_coeff.copy()
+            after,cur_wfs=_eval_numpy_loss(coeff)
+            evaluations=1
+            n_iters=1
+            step_norm=0.0
+            converged=True
+            termination='direct_closed_form'
+            # Evaluate true residual gradient at linear_coeff (b_cur = -opd(coeff))
+            d_f=[];r_f=[]
+            for (f,center,p,initial,_),wf_cur in zip(fields,cur_wfs):
+                tr_cur=trace(system,_rays(f['origin_mm'],wf_cur['aiming_slopes']),history=True,strict=False,overrides={phase.id:{'phase_coeff_nm':coeff}})
+                hit=tr_cur.history[ph_slot]['position_mm']
+                basis=evaluate_phase(hit[:,0],hit[:,1],np.eye(8),phase.phase_radius_mm,Arrays('numpy'))[0]*1e6
+                basis-=basis.mean(axis=0)
+                d_f.append(basis/np.sqrt(len(p)*len(fields)))
+                r_f.append(np.asarray(wf_cur['opd_nm'],float)/np.sqrt(len(p)*len(fields)))
+            A_final=np.vstack(d_f);b_final=-np.concatenate(r_f)
+            g_final=A_final.T@b_final-regularization*coeff
+        else:
+            # Start from linear Fermat guess if it decreases objective; otherwise backtrack monotonically from zero
+            coeff=np.zeros(8,dtype=float);after=before;cur_wfs=nominal;evaluations=0;n_iters=0
+            alpha0=1.0;accepted0=False
+            for _ in range(7):
+                cand0=alpha0*linear_coeff
+                try:
+                    cand_loss0,cand_wfs0=_eval_numpy_loss(cand0);evaluations+=1
+                except ValueError:
+                    alpha0*=0.5;continue
+                if cand_loss0<=before:
+                    coeff=cand0;after=cand_loss0;cur_wfs=cand_wfs0;n_iters=1;accepted0=True;break
+                alpha0*=0.5
+            converged=False
+            termination='iteration_budget' if accepted0 else 'line_search_stopped'
+            step_norm=float(np.max(np.abs(linear_coeff))) if not accepted0 else float('inf')
+            A_final,b_final=A_lin,b_lin
+            g_final=A_lin.T@b_lin
+            while accepted0:
+                d_it=[];r_it=[]
+                for (f,center,p,initial,_),wf_cur in zip(fields,cur_wfs):
+                    tr_cur=trace(system,_rays(f['origin_mm'],wf_cur['aiming_slopes']),history=True,strict=False,overrides={phase.id:{'phase_coeff_nm':coeff}})
+                    hit=tr_cur.history[ph_slot]['position_mm']
+                    basis=evaluate_phase(hit[:,0],hit[:,1],np.eye(8),phase.phase_radius_mm,Arrays('numpy'))[0]*1e6
+                    basis-=basis.mean(axis=0)
+                    d_it.append(basis/np.sqrt(len(p)*len(fields)))
+                    r_it.append(np.asarray(wf_cur['opd_nm'],float)/np.sqrt(len(p)*len(fields)))
+                A_k=np.vstack(d_it);b_k=-np.concatenate(r_it)
+                A_final,b_final=A_k,b_k
+                # Gauss-Newton normal equation including Tikhonov regularization gradient
+                H_k=A_k.T@A_k+regularization*np.eye(8)
+                g_k=A_k.T@b_k-regularization*coeff
+                g_final=g_k
+                dc=np.linalg.solve(H_k,g_k)
+                step_norm=float(np.max(np.abs(dc)))
+                if step_norm<=tol_step:
+                    converged=True;termination='fixed_point_tolerance';break
+                if n_iters>=iterations:
+                    converged=False;termination='iteration_budget';break
+                alpha=1.0;accepted=False
+                for _ in range(6):
+                    cand=coeff+alpha*dc
+                    try:
+                        cand_loss,cand_wfs=_eval_numpy_loss(cand)
+                        evaluations+=1
+                    except ValueError:
+                        alpha*=0.5;continue
+                    if cand_loss<=after+1e-15:
+                        coeff=cand;after=cand_loss;cur_wfs=cand_wfs;n_iters+=1;accepted=True;break
+                    alpha*=0.5
+                if not accepted:
+                    converged=False;termination='line_search_stopped';break
+                if progress:progress({'phase':'inverse','evaluations':evaluations,'loss_nm2':after})
+        # True gradient magnitude of ||e(c)||^2 + lambda||c||^2 at the final coeff: grad = -2*(A^T (-e) - lambda*c) = -2*g_final
+        gradient_max=float(2.0*np.max(np.abs(g_final)))
+        optimizer_info={'iterations':n_iters,'iteration_limit':iterations if method=='direct-newton' else 1,
+            'termination':termination,'gradient_converged':converged,'warm_start':warm_start,'last_step_nm':step_norm}
+        convergence={'converged':converged,'criterion':'direct_fermat_closed_form' if method=='direct-fermat' else 'max_abs_coeff_step_nm',
+            'tolerance':tol_step,'gradient_max':gradient_max,'reason':termination,'last_step_nm':step_norm}
+    else:
+        import torch
+        torch.set_num_threads(1)
+        backend_name='torch-cpu-float64'
+        init_vec=linear_coeff.copy() if warm_start else np.zeros(8,dtype=np.float64)
+        theta=torch.tensor(init_vec,dtype=torch.float64,requires_grad=True)
+        def objective(c_t):
+            loss=c_t.square().sum()*regularization
+            for f,center,p,initial,target in fields:
+                wf=fixed_grid_wavefront(system,f['origin_mm'],p,pupil['exit_z_mm'],center,backend='torch',initial=initial,
+                    overrides={phase.id:{'phase_coeff_nm':c_t}})
+                if not bool(wf['valid'].all()):raise ValueError('compensation changed pupil clipping')
+                loss=loss+wf['opd_nm'].square().mean()/len(fields)
             return loss
-        optimizer.step(closure)
-    elif method=='scipy-lbfgs':
-        from scipy.optimize import minimize
-        def fn(x):
-            nonlocal evaluations
-            c=torch.tensor(x,dtype=torch.float64,requires_grad=True);loss=objective(c);g=torch.autograd.grad(loss,c)[0];evaluations+=1
-            if progress:progress({'phase':'inverse','evaluations':evaluations,'loss_nm2':float(loss.detach())})
-            return float(loss.detach()),g.detach().numpy()
-        solved=minimize(fn,np.zeros(8),jac=True,method='L-BFGS-B',options={'maxiter':iterations,'gtol':1e-7,'ftol':1e-12})
-        theta=torch.tensor(solved.x,dtype=torch.float64,requires_grad=True)
-    else:raise ValueError('unknown inverse method')
-    after=float(objective(theta).detach());gradient=torch.autograd.grad(objective(theta),theta)[0]
-    coeff=theta.detach().numpy();rows=[]
-    linear_retraced=[]
+        trace_values=[]
+        if method=='torch-lbfgs':
+            optimizer=torch.optim.LBFGS([theta],max_iter=iterations,history_size=10,line_search_fn='strong_wolfe',tolerance_grad=1e-7,tolerance_change=1e-11)
+            def closure():
+                nonlocal evaluations
+                optimizer.zero_grad(set_to_none=True);loss=objective(theta);loss.backward();evaluations+=1;trace_values.append(float(loss.detach()))
+                if progress:progress({'phase':'inverse','evaluations':evaluations,'loss_nm2':trace_values[-1]})
+                return loss
+            optimizer.step(closure)
+        elif method=='scipy-lbfgs':
+            from scipy.optimize import minimize
+            def fn(x):
+                nonlocal evaluations
+                c=torch.tensor(x,dtype=torch.float64,requires_grad=True);loss=objective(c);g=torch.autograd.grad(loss,c)[0];evaluations+=1
+                if progress:progress({'phase':'inverse','evaluations':evaluations,'loss_nm2':float(loss.detach())})
+                return float(loss.detach()),g.detach().numpy()
+            solved=minimize(fn,init_vec,jac=True,method='L-BFGS-B',options={'maxiter':iterations,'gtol':1e-7,'ftol':1e-12})
+            theta=torch.tensor(solved.x,dtype=torch.float64,requires_grad=True)
+        else:raise ValueError('unknown inverse method')
+        after=float(objective(theta).detach());gradient=torch.autograd.grad(objective(theta),theta)[0]
+        coeff=theta.detach().numpy()
+        state=optimizer.state[theta] if method=='torch-lbfgs' else None
+        optimizer_info=({'iterations':int(state.get('n_iter',0)),'iteration_limit':iterations,
+            'termination':'iteration_budget' if state.get('n_iter',0)>=iterations else 'optimizer_stopped',
+            'gradient_converged':bool(gradient.abs().max()<=1e-7),'warm_start':warm_start} if state is not None else
+            {'iterations':int(solved.nit),'iteration_limit':iterations,'termination':str(solved.message),'success':bool(solved.success),'warm_start':warm_start})
+        gradient_max=float(gradient.abs().max());converged=bool(np.isfinite(gradient_max)and gradient_max<=1e-7)
+        optimizer_info['gradient_converged']=converged
+        convergence={'converged':converged,'criterion':'max_abs_gradient','tolerance':1e-7,'gradient_max':gradient_max,
+            'reason':'gradient_tolerance'if converged else 'iteration_limit'if optimizer_info['iterations']>=iterations else 'optimizer_stopped'}
+
+    rows=[];linear_retraced=[]
     for (f,center,p,initial,_),w0 in zip(fields,nominal):
         w1=fixed_grid_wavefront(system,f['origin_mm'],p,pupil['exit_z_mm'],center,overrides={phase.id:{'phase_coeff_nm':coeff}},initial=initial)
-        wl=fixed_grid_wavefront(system,f['origin_mm'],p,pupil['exit_z_mm'],center,overrides={phase.id:{'phase_coeff_nm':linear_coeff}},initial=initial)
+        wl=w1 if method=='direct-fermat' else fixed_grid_wavefront(system,f['origin_mm'],p,pupil['exit_z_mm'],center,overrides={phase.id:{'phase_coeff_nm':linear_coeff}},initial=initial)
         linear_retraced.append(wl['rms_nm']**2)
         rows.append({'field_id':f['id'],'origin_mm':f['origin_mm'],'before_rms_nm':w0['rms_nm'],'after_rms_nm':w1['rms_nm'],'before_pv_nm':w0['pv_nm'],'after_pv_nm':w1['pv_nm'],
             'pupil_xy_mm':p.tolist(),'before_opd_nm':np.asarray(w0['opd_nm']).tolist(),'after_opd_nm':np.asarray(w1['opd_nm']).tolist(),'reference':w1['reference']})
@@ -247,22 +380,28 @@ def compensate(document,options=None,progress=None):
         a=fixed_grid_wavefront(system,f['origin_mm'],p,pupil['exit_z_mm'],center,overrides={phase.id:{'phase_coeff_nm':coeff}},initial=b['aiming_slopes'])
         if not np.array_equal(b['valid'],a['valid']):raise ValueError('compensation changed held-out pupil clipping')
         held.append({'field_id':f['id'],'origin_mm':f['origin_mm'],'samples':len(p),'before_rms_nm':b['rms_nm'],'after_rms_nm':a['rms_nm']})
-    state=optimizer.state[theta] if method=='torch-lbfgs' else None
-    optimizer_info=({'iterations':int(state.get('n_iter',0)),'iteration_limit':iterations,
-        'termination':'iteration_budget' if state.get('n_iter',0)>=iterations else 'optimizer_stopped',
-        'gradient_converged':bool(gradient.abs().max()<=1e-7)} if state is not None else
-        {'iterations':int(solved.nit),'iteration_limit':iterations,'termination':str(solved.message),'success':bool(solved.success)})
-    gradient_max=float(gradient.abs().max());converged=bool(np.isfinite(gradient_max)and gradient_max<=1e-7)
-    optimizer_info['gradient_converged']=converged
-    convergence={'converged':converged,'criterion':'max_abs_gradient','tolerance':1e-7,'gradient_max':gradient_max,
-        'reason':'gradient_tolerance'if converged else 'iteration_limit'if optimizer_info['iterations']>=iterations else 'optimizer_stopped'}
-    return {'schema_version':'ope-compensation-v1','method':method,'backend':'torch-cpu-float64','phase_insert_index':next(i for i,s in enumerate(system.surfaces) if s.id==phase.id),'phase_surface':system_to_dict(System((phase,),base.wavelength_nm,phase.n_before))['surfaces'][0],
-        'document':doc,'configuration':{'grid_size':size,'max_iterations':iterations,'regularization':regularization,'method':method},
+    phase_with_coeff=Surface(phase.id,kind='phase',origin_mm=phase.origin_mm,rotation_deg=phase.rotation_deg,
+        n_before=phase.n_before,n_after=phase.n_after,aperture=phase.aperture,
+        phase_radius_mm=phase.phase_radius_mm,phase_coeff_nm=tuple(float(v) for v in coeff))
+    phase_dict=system_to_dict(System((phase_with_coeff,),base.wavelength_nm,phase.n_before))['surfaces'][0]
+    from .optical_model import import_model, normalize as model_normalize
+    comp_faces=list(system.surfaces);comp_faces[ph_slot]=phase_with_coeff
+    comp_seq_doc=copy.deepcopy(doc);comp_seq_doc['system']=system_to_dict(System(tuple(comp_faces),base.wavelength_nm,base.input_index))
+    comp_seq_json=json.loads(json.dumps(comp_seq_doc,allow_nan=False))
+    comp_model=model_normalize(import_model(comp_seq_json,mode='sequential'))
+    rms_before_nm=float(np.sqrt(max(0.0,before)))
+    rms_after_nm=float(np.sqrt(max(0.0,after-regularization*float(np.sum(coeff**2)))))
+    return {'schema_version':'ope-compensation-v1','method':method,'backend':backend_name,'warm_start':warm_start,
+        'actuator':{'mode':'phase','surface_id':phase.id,'insert_index':ph_slot,'auto_inserted':True,'zernike_indexing':'legacy8','zernike_terms':8,'norm_radius_mm':float(phase.phase_radius_mm),'freeze_piston_tilt':False},
+        'phase_insert_index':ph_slot,'phase_surface':phase_dict,
+        'document':doc,'configuration':{'grid_size':size,'max_iterations':iterations,'regularization':regularization,'method':method,'warm_start':warm_start},
         'scene_hash':hashlib.sha256(json.dumps(doc,sort_keys=True).encode()).hexdigest(),
-        'coeff_nm':coeff.tolist(),'objective_before_nm2':before,'objective_after_nm2':after,'regularization':regularization,
-        'gradient_max':float(gradient.abs().max()),'closure_evaluations':evaluations,'fields':rows,'held_out':held,
+        'coeff_nm':coeff.tolist(),'objective_before_nm2':before,'objective_after_nm2':after,
+        'rms_before_nm':rms_before_nm,'rms_after_nm':rms_after_nm,'regularization':regularization,
+        'gradient_max':gradient_max,'closure_evaluations':evaluations,'converged':converged,'fields':rows,'held_out':held,
         'target':'zero OPD on fixed reference spheres; all training fields share one internal phase surface',
         'pupil':pupil,'pupil_fraction':cfg['pupil_fraction'],'status':'completed','execution_status':'completed','convergence':convergence,'optimizer':optimizer_info,
-        'linear_comparison':{'coeff_nm':linear_coeff.tolist(),'linear_predicted_rms_nm':float(np.linalg.norm(np.concatenate(rhs)+np.vstack(design)@linear_coeff)),
-            'linear_coeff_retraced_rms_nm':float(np.sqrt(np.mean(linear_retraced))),'nonlinear_retraced_rms_nm':float(np.sqrt(max(0,after-regularization*np.sum(coeff**2))))},
-        'scope':'nonlinear full sequential re-trace with implicit 2D aiming derivatives; ideal phase actuator; no fabrication or experimental claim'}
+        'linear_comparison':{'coeff_nm':linear_coeff.tolist(),'linear_predicted_rms_nm':float(np.linalg.norm(np.concatenate(rhs)+A_lin@linear_coeff)),
+            'linear_coeff_retraced_rms_nm':float(np.sqrt(np.mean(linear_retraced))),'nonlinear_retraced_rms_nm':rms_after_nm},
+        'compensated_model':comp_model,
+        'scope':'nonlinear full sequential re-trace with direct Fermat pupil-mapping / Gauss-Newton / implicit AD; ideal phase actuator; no fabrication or experimental claim'}

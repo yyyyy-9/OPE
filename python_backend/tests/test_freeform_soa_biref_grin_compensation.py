@@ -1,6 +1,6 @@
 """Verification tests for:
 1. Unified Surface Primitives: Fringe/Noll Zernike Freeforms & Bicubic Hermite Grid Sag
-2. FlexWave Differentiable Multi-Field Phase & Zernike Freeform Sag Compensation
+2. Differentiable Multi-Field Phase & Zernike Freeform Sag Wavefront Compensation
 3. Vectorized Struct-of-Arrays (SoA) Non-Sequential Engine (Equivalence + 250k+ Ray Throughput)
 4. Uniaxial Birefringent Crystal o/e Splitting, Spatial Walk-Off & Waveplate OPL Retardation
 5. Gradient-Index (GRIN) / Thermal Lens Sharma RK4 Propagation & External SMM Coating Hook
@@ -19,7 +19,7 @@ from ope_optics.propagation import trace_model
 from ope_optics.surface_primitives import eval_grid_sag_grad, eval_zernike_sag_grad
 
 
-class FreeformSoABirefGrinFlexWaveTests(unittest.TestCase):
+class FreeformSoABirefGrinCompensationTests(unittest.TestCase):
 
     def test_zernike_fringe_and_measured_grid_sag_closed_loop(self):
         # 1) Analytic check of Cartesian Fringe Zernike Z5 (r^2 cos 2theta = u^2 - v^2) & Z9 (6r^4 - 6r^2 + 1)
@@ -74,7 +74,7 @@ class FreeformSoABirefGrinFlexWaveTests(unittest.TestCase):
         rms_spot = tr['detectors'][0]['rms_radius_mm']
         self.assertLess(rms_spot, 2e-4)
 
-    def test_flexwave_phase_and_zernike_freeform_sag_autograd_compensation(self):
+    def test_wavefront_phase_and_zernike_freeform_sag_autograd_compensation(self):
         # Build a spherical singlet with strong spherical aberration + astigmatism across two fields
         m = examples('singlet', fmt='model')
         m['illumination']['fields'] = [
@@ -83,8 +83,9 @@ class FreeformSoABirefGrinFlexWaveTests(unittest.TestCase):
         ]
         m['illumination']['cone_half_angle_rad'] = 0.06
 
-        # 1) FlexWave 16-term Fringe Zernike aperture-stop phase plate optimization (`actuator='phase'`)
+        # 1) 16-term Fringe Zernike aperture-stop phase plate optimization (`actuator='phase'`)
         comp_phase = execute('compensate', m, dict(
+            method='torch-lbfgs',
             actuator='phase',
             zernike_terms=16,
             zernike_indexing='fringe',
@@ -92,13 +93,14 @@ class FreeformSoABirefGrinFlexWaveTests(unittest.TestCase):
             max_iterations=30,
             regularization=1e-9,
         ))
-        self.assertEqual(comp_phase['engine'], 'flexwave-torch-autograd-v2')
+        self.assertEqual(comp_phase['engine'], 'wavefront-torch-autograd-v2')
         self.assertLess(comp_phase['rms_after_nm'], comp_phase['rms_before_nm'] * 0.25)
 
-        # 2) FlexWave deformable/freeform Zernike surface sag optimization (`actuator='zernike_sag'` on L1_front)
+        # 2) Deformable/freeform Zernike surface sag optimization (`actuator='zernike_sag'` on L1_front)
         m_onaxis = copy.deepcopy(m)
         m_onaxis['illumination']['fields'] = m_onaxis['illumination']['fields'][:1]
         comp_sag = execute('compensate', m_onaxis, dict(
+            method='torch-lbfgs',
             actuator='zernike_sag',
             surface_id='L1_front',
             zernike_terms=9,

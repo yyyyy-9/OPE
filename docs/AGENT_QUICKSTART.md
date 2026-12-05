@@ -18,7 +18,7 @@
 .\optics.cmd --version
 .\optics.cmd capabilities --summary
 .\optics.cmd inspect python_backend/examples/agent_singlet.json --out-dir output/singlet_inspect --force
-.\optics.cmd selfcheck --references --app-root . --out output/selfcheck.json --force
+.\optics.cmd selfcheck --references --app-root . --out output/selfcheck.json --force   # 仅研究版含 validation/；独立版去掉 --references
 ```
 
 > **新增一站式系统仿真、语义搭建、相干收敛检查与 MCP 支持（推荐优先使用）**：
@@ -31,7 +31,7 @@
 > - **确定性三维几何与光路顺序健康审计（`audit` / `geometry_sanity`）与多组态 `.zmx` 拆解净化**：`.\optics.cmd audit <model.json|sys.zmx> --format markdown`（以及 `zmx-to-ope`、`inspect`、MCP `ope_convert_zmx` / `ope_audit_geometry` / `ope_inspect_system` 自动内置）无需依赖大模型肉眼判断，直接由确定性代码校验主光线是否落在每个器件的物理有效孔径内、是否存在未声明 `virtual_propagation` 的反向倒退步进（`t < 0`）、顺序面序与三维空间面序是否颠倒，以及是否正确到达探测器。**切勿由大模型手算解析 `.zmx` 坐标**；处理多组态 `.zmx` 时，推荐先用 `.\optics.cmd exchange split-configs multi.zmx --out-dir split_zmx/`（或 MCP `ope_convert_zmx(direction="split_configs")`）将各组态分别导出为**独立单组态 `.zmx` 并自动剔除所有忽略面（`HIDE`/`IGNR`）**（亦可对单个 `.zmx` 单独调用 `exchange strip-ignored` / `direction="strip_ignored"`），再进行单组态转换、顺序波前叠加或 `zmx-to-nonseq --inputs cfg1.zmx,cfg2.zmx,... --detector-placement cavity_inline --ar-upstream`。
 > - **原生 STDIO MCP Server（13 工具、安全沙箱边界与紧凑结构化返回）、Skill 与随包完整回归测试**：可直接挂载根目录 `optics-mcp.cmd --workdir <dir>`（或设置环境变量 `OPE_MCP_WORKDIR`，默认锁定当前工作目录且所有写工具默认 `force=false` / 自动派生新文件不覆盖原模型）；`ope_inspect_system` 与 `ope_check_coherent_convergence` 默认返回紧凑结构化 JSON + MCP `structuredContent`（含 0–100 质量评分、`geometry_sanity` 等显式检查状态与结果文件路径，按需读取 `report.md`）；精简技能手册见 [skills/ope-optics/SKILL.md](../skills/ope-optics/SKILL.md)；随包已完整附带 `python_backend/tests/`，解压后可直接运行 `python -m unittest discover -s python_backend/tests -p "test_*.py"` 独立复核全量回归测试。
 
-`optics.cmd` 使用已检查的本机 Python；也可通过环境变量 `OPE_PYTHON` 指定 `python.exe` 的完整路径。普通计算需 NumPy / SciPy，相位逆优化另需 CPU PyTorch。安装方法见[项目主页](../README.md)。Python 包安装后，跨平台入口为 `python -m ope_optics`，参数与 `optics.cmd` 相同。
+`optics.cmd` 使用已检查的本机 Python；也可通过环境变量 `OPE_PYTHON` 指定 `python.exe` 的完整路径。普通计算以及默认免 PyTorch 补偿求解（`direct-newton` / `direct-fermat` / `bidirectional`）仅需 NumPy / SciPy；仅自动微分梯度路径（`torch-lbfgs` / `scipy-lbfgs`）另需 CPU PyTorch。安装方法见[项目主页](../README.md)。Python 包安装后，跨平台入口为 `python -m ope_optics`，参数与 `optics.cmd` 相同。
 
 `capabilities` 是当前程序生成的器件、材料和默认参数目录，包含 `types`、`materials`、`source_defaults`、`trace_defaults`、`physical_contract`。建模时读取它，不从历史对话猜字段。`exchange capabilities` 专门报告当前转换格式、必需条件与覆盖范围。二者是不同层的能力说明。
 
@@ -86,7 +86,8 @@ python python_backend/examples/build_agent_models.py --out-dir output/models
 - 旋转对称面、柱面与自由曲面以 `profile`（`conic` / `cylinder_u` / `cylinder_v` / `zernike` / `grid_sag`）、曲率半径 R、圆锥系数 k、偶次系数数组表示。`asphere=[A4,A6,A8,...]`，A4/A6/A8 单位分别为 mm⁻³/mm⁻⁵/mm⁻⁷；Zernike 面叠加 `zernike_coeff_mm`（支持 `zernike_indexing="fringe"|"noll"|"osa"` 与 `zernike_radius_mm`）；实测面形/热变形导入使用 `grid_sag={nx, ny, dx_mm, dy_mm, z_mm}`（双三次 Hermite 样条插值）。平面用 `radius_mm=0`。
 - 实体 `plate` 与 `lens` 支持 `wedge_x_deg` / `wedge_y_deg`（后表面绕局部 u/v 轴的楔角，适用于微小楔角 Fizeau 标准具、平行平板检验与倾斜后表面透镜），`prism` 支持 `0.001°–179.9°` 任意顶角楔镜。
 - 材料库 `media` 除常数/目录/离散谱表外，支持**单轴双折射晶体**（`model="birefringent"`，含 `no`、`ne`、`optic_axis` 与自动 o/e 本征偏振分裂及坡印廷空间走离 Walk-off）以及**梯度折射率 / 热透镜介质**（`model="grin"`，含 `grin_profile={nr2, nr4, nx2, ny2, nz1, nz2, steps}` 四阶 Sharma RK4 曲线积分）；界面与分光镜亦支持外部散射矩阵法（SMM）复振幅表导入（`smm_coating={angles_deg, r_s, r_p, t_s, t_p}`）。
-- 面向光刻/干涉光瞳波前主动补偿（FlexWave），`.\optics.cmd compensate model.json --options-file flex_opts.json` 支持多视场 PyTorch float64 L-BFGS 自动微分逆优化：可选光阑处高阶 Fringe/Noll 相位板（`actuator="phase"`，如 `zernike_terms=16..37`）或变形镜/校正镜自由曲面（`actuator="zernike_sag"`, `surface_id="..."`）。
+- 波前补偿与性能复算共享光阑和照明。默认 `pupil_scope=illuminated`，需要全瞳设计时指定 `full`。将 `compensated_model` 传给 `performance` 即可沿用设置。比较结果前核对 `fields[].sampling`、波长和参考点。双向固定目标指标与主光线参考的区别见 [API](../API.md)。
+- 面向通用多视场光瞳波前与自由曲面主动补偿，`.\optics.cmd compensate model.json [--method direct-newton|direct-fermat|bidirectional|torch-lbfgs|scipy-lbfgs] [--field-index 0] --options-file comp_opts.json` 与工作台、MCP（`ope_compensate_wavefront`）**默认使用免 PyTorch 的单调下降高斯-牛顿重追迹（`direct-newton`）**，同时支持一步费马直算（`direct-fermat`）、单视场精确双向正逆光线追迹（`bidirectional`）以及需 CPU PyTorch 的自动微分逆优化（`torch-lbfgs`/`scipy-lbfgs`，可选 `warm_start=true`）；无论传统顺序文档还是新版物理模型，只要传入 `actuator="zernike_sag"` / `surface_id` / `zernike_terms` 等参数均统一走通用波前补偿求解器（`ope_optics.wavefront_compensation`），并在两种执行器（`phase` 与 `zernike_sag`）下都返回可直接复追迹的 `compensated_model`。
 - 独立面 `type=interface` 的 `parameters` 使用 `geometry / aperture / interaction / detector`。例如折射作用引用 `medium_before / medium_after`，光栅使用 `kind=grating` 与 `grating_mode=reflection|transmission`。
 
 物理面形与光学作用是共享状态；“球面折射”“透射光栅”等界面类型是便于编辑的组合。不要为了顺序/非序列再定义两套玻璃或两套相同面形。

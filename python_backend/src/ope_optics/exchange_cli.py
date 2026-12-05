@@ -90,11 +90,11 @@ def capabilities():
         coating_transfer=dict(exports='Per-surface canonical COAT tokens, R/T/A changes, layer stacks, explicit phase losses, conflicting built-in labels, and embedded ZMX NOTE provenance (no sidecars)',
                               strict='ope-to-zmx --strict and export-zemax --strict reject lossy, conflicting, or non-default-COATING.DAT definitions',
                               imports='Default OpticStudio COATING.DAT tokens (AR, I.0, I.05, I.50, I.95, I.98, I.99, I.995, I.99999999) activate by default; unregistered tokens stay unresolved/inactive; --no-zmx-coatings retains metadata only'),
-        direct_commands=['inspect-zmx', 'split-configs', 'strip-ignored', 'zmx-to-ope', 'zmx-to-nonseq', 'ope-to-zmx'],
+        direct_commands=['inspect-zmx', 'split-configs', 'strip-ignored', 'zmx-to-ope', 'zmx-to-nonseq', 'ope-to-zmx', 'ope-to-zmx-nsc'],
         from_ope=['ope-optical-model-v1','ope-optical-project-v1','ope-sequential-document-v1'],
         project_selection='active_model_id',legacy_system_schema='ope-sequential-v1',
         to_ope_formats=['model','project','legacy'],default_to_ope_format='legacy',
-        geometry='Bidirectional Sequential Standard / EvenAsphere (to r16) / DGRATING / FZERNIKE / SZERNIKE / cylindrical TOROIDAL + default COATING.DAT COAT (AR, I.0..I.99999999) + embedded NOTE loss provenance, 3D CoordinateBreaks, inline SCBD, Coordinate Return, tilts/decenters, MIRRORs, ignored rows (with dedicated split-configs -> strip-ignored standalone .zmx cleanup pipeline), multi-config (MCE: IGNR, THIC, CRVT/CURV, CONN/CONI, PRAM/PARM, SDIA/APMX/APMN, GLSS, COTN, EDVA, WAVE, WLWT, PRWV, XFIE, YFIE, FWGT, APER, STPS, AFOC, TEMP, PRES), zmx-to-nonseq physical merge (accepts multi-config .zmx or pre-split single-config .zmx list; behind_source / cavity_tap / cavity_inline + ar_upstream + per-face coatings), curved image planes, and signed virtual propagation',
+        geometry='Bidirectional Sequential Standard / EvenAsphere (to r16) / DGRATING / FZERNIKE / SZERNIKE / cylindrical TOROIDAL + default COATING.DAT COAT (AR, I.0..I.99999999) + embedded NOTE loss provenance, 3D CoordinateBreaks, inline SCBD, Coordinate Return, tilts/decenters, MIRRORs, ignored rows (with dedicated split-configs -> strip-ignored standalone .zmx cleanup pipeline), multi-config (MCE: IGNR, THIC, CRVT/CURV, CONN/CONI, PRAM/PARM, SDIA/APMX/APMN, GLSS, COTN, EDVA, WAVE, WLWT, PRWV, XFIE, YFIE, FWGT, APER, STPS, AFOC, TEMP, PRES), zmx-to-nonseq physical merge (accepts multi-config .zmx or pre-split single-config .zmx list; behind_source / cavity_tap / cavity_inline + ar_upstream + per-face coatings), generic OPE -> native Zemax MODE NSC export (ope-to-zmx-nsc: auto-paired StandardLens/EvenAsphereLens/analytical Cylinder2Volume wedges, mirrors, transparent FrontOnly/Polarization-aware DetectorRectangle, optional INSCRayTrace & .ZRD route audit), curved image planes, and signed virtual propagation',
         ignored_row_replay=['Standard','EvenAspheric (r2 through r16 retained on dormant rows)','CoordinateBreak (decenters, tilts and order)'],
         fields=['Finite point objects -> ObjectHeight','Collimated beams -> Angle'],
         required_export=['Sequential mode','Interior analysis.stop_id or --stop-id','Final detector'],
@@ -118,6 +118,7 @@ _EXCHANGE_DESCS = {
     'zmx-to-ope': 'Convert a .zmx file directly into an OPE sequential model/project with DIAM=0 healing and geometry audit',
     'zmx-to-nonseq': 'Merge multi-config .zmx (or split single-config .zmx list) into one physical non-sequential OPE model',
     'ope-to-zmx': 'Export an OPE sequential model/project directly to .zmx (supports --strict coating gate and MFE passthrough)',
+    'ope-to-zmx-nsc': 'Export an OPE non-sequential (or sequential) model to native OpticStudio MODE NSC .zmx (or portable ope-zmx-nsc-spec-v1 JSON with --spec-only)',
     'compare': 'Compare OPE vs native OpticStudio ZOS-API ray-by-ray (requires OpticStudio)',
     'recheck': 'Recheck an existing ZOS-API comparison reference artifact without OpticStudio',
 }
@@ -139,7 +140,7 @@ def build_parser():
     a.add_argument('--force', action='store_true', help='Replace existing output files')
     subs['capabilities'] = a
 
-    for command in ('inspect-zmx', 'split-configs', 'strip-ignored', 'review-table', 'validate', 'to-ope', 'from-ope', 'import-zemax', 'export-zemax', 'zmx-to-ope', 'zmx-to-nonseq', 'ope-to-zmx', 'compare', 'recheck'):
+    for command in ('inspect-zmx', 'split-configs', 'strip-ignored', 'review-table', 'validate', 'to-ope', 'from-ope', 'import-zemax', 'export-zemax', 'zmx-to-ope', 'zmx-to-nonseq', 'ope-to-zmx', 'ope-to-zmx-nsc', 'compare', 'recheck'):
         desc = _EXCHANGE_DESCS[command]
         a = sub.add_parser(command, help=desc, description=desc)
         subs[command] = a
@@ -162,7 +163,7 @@ def build_parser():
         if command in ('from-ope', 'ope-to-zmx'):
             a.add_argument('--stop-id', help='Interior physical surface ID; overrides analysis.stop_id')
             a.add_argument('--allow-extended', action='store_true', help='Allow exporting DGRATING / FZERNIKE / SZERNIKE / cylindrical TOROIDAL extended surfaces')
-        if command in ('ope-to-zmx', 'export-zemax'):
+        if command in ('ope-to-zmx', 'export-zemax', 'ope-to-zmx-nsc'):
             a.add_argument('--strict', '--strict-coatings', action='store_true', help='Require represented coating physics at every surface before publishing')
         if command in ('to-ope', 'zmx-to-ope'):
             a.add_argument('--no-zmx-coatings', action='store_true', help='Keep coating names as metadata only')
@@ -171,9 +172,25 @@ def build_parser():
             a.add_argument('--cone-half-angle-rad', type=float, help='Finite-object launch cone for model/project import')
             a.add_argument('--beam-diameter-mm', type=float, help='Infinite-object collimated beam diameter for model/project import')
             a.add_argument('--all-wavelengths', action='store_true', help='Use one dispersive model with --format model, or separate snapshots with --format project')
-        if command in ('import-zemax', 'export-zemax', 'zmx-to-ope', 'zmx-to-nonseq', 'ope-to-zmx', 'compare'):
+        if command in ('import-zemax', 'export-zemax', 'zmx-to-ope', 'zmx-to-nonseq', 'ope-to-zmx', 'ope-to-zmx-nsc', 'compare'):
             a.add_argument('--install', type=Path, help='OpticStudio installation path (native engine)')
             a.add_argument('--cache', type=Path, help='ZOS-API bridge cache directory (native engine)')
+        if command == 'ope-to-zmx-nsc':
+            a.add_argument('--spec-only', action='store_true', help='Write portable pure-Python ope-zmx-nsc-spec-v1 JSON without invoking OpticStudio')
+            a.add_argument('--trace', action='store_true', help='Run native INSCRayTrace after building the NSC .zmx')
+            a.add_argument('--zrd-summary', action='store_true', help='Save & summarize top returning .ZRD ray routes (implies --trace)')
+            a.add_argument('--detector-csv-dir', type=Path, help='Optional directory to export coherent/incoherent detector CSV matrices (implies --trace)')
+            a.add_argument('--analysis-rays', type=int, default=100000, help='NSC source NumberOfAnalysisRays')
+            a.add_argument('--layout-rays', type=int, default=21, help='NSC source NumberOfLayoutRays')
+            a.add_argument('--wave-number', type=int, default=1, help='1-based source wavelength index')
+            a.add_argument('--source-shape', choices=('rectangle', 'ellipse'), help='Override NSC source aperture shape')
+            a.add_argument('--source-half-width-mm', type=float, help='Override NSC source X/Y half-width (mm)')
+            a.add_argument('--source-half-height-mm', type=float, help='Override NSC source Y half-width (mm)')
+            a.add_argument('--detector-half-width-mm', type=float, help='Override DetectorRectangle X/Y half-width (mm)')
+            a.add_argument('--detector-half-height-mm', type=float, help='Override DetectorRectangle Y half-width (mm)')
+            a.add_argument('--detector-pixels', type=int, help='Override DetectorRectangle pixel count per axis')
+            a.add_argument('--detector-polarization', type=int, choices=(0, 1, 2, 3), help='Override DetectorRectangle Polarization flag (auto-selected from Jones vector by default)')
+            a.add_argument('--min-relative-intensity', type=float, help='Override NSC MinimumRelativeRayIntensity')
         if command in ('inspect-zmx', 'split-configs', 'strip-ignored', 'import-zemax', 'export-zemax', 'zmx-to-ope', 'zmx-to-nonseq', 'ope-to-zmx'):
             a.add_argument('--engine', choices=('auto', 'native', 'text'), default='text' if command in ('inspect-zmx', 'split-configs', 'strip-ignored') else 'auto', help='ZMX backend: auto (ZOS-API with pure-Python fallback), native (ZOS-API), or text (license-free pure Python)')
             a.add_argument('--agf-dir', type=Path, help='Optional directory containing .AGF glass catalogs for --engine text')
@@ -360,6 +377,56 @@ def main(argv=None):
         allow_ext = bool(args.allow_extended or args.engine in ('text', 'auto'))
         ex=from_ope(load(args.input),wavelength_nm=args.wavelength_nm,stop_id=args.stop_id,allow_extended=allow_ext)
         return _publish_command(args, ex, kw)
+    elif args.command=='ope-to-zmx-nsc':
+        from .zmx_nsc import compile_ope_to_nsc_spec, export_ope_to_zmx_nsc
+        doc = load(args.input)
+        src_hw = args.source_half_width_mm
+        src_hh = args.source_half_height_mm if args.source_half_height_mm is not None else src_hw
+        det_hw = args.detector_half_width_mm
+        det_hh = args.detector_half_height_mm if args.detector_half_height_mm is not None else det_hw
+        spec_kw = dict(
+            analysis_rays=args.analysis_rays,
+            layout_rays=args.layout_rays,
+            wave_number=args.wave_number,
+            source_shape=args.source_shape,
+            source_half_width_mm=src_hw,
+            source_half_height_mm=src_hh,
+            detector_half_width_mm=det_hw,
+            detector_half_height_mm=det_hh,
+            detector_pixels=args.detector_pixels,
+            detector_polarization=args.detector_polarization,
+            min_relative_intensity=args.min_relative_intensity,
+            strict=bool(args.strict),
+        )
+        if args.spec_only:
+            spec = compile_ope_to_nsc_spec(doc, **spec_kw)
+            save(args.out, spec, args.force)
+            print(json.dumps(dict(ok=True, output=str(args.out), schema=spec['schema'], objects=len(spec['objects']), warnings=spec['warnings']), ensure_ascii=False))
+            return 0
+        res = export_ope_to_zmx_nsc(
+            doc,
+            args.out,
+            trace=bool(args.trace),
+            zrd_summary=bool(args.zrd_summary),
+            detector_csv_dir=args.detector_csv_dir,
+            install=args.install,
+            cache=args.cache,
+            force=bool(args.force),
+            **spec_kw,
+        )
+        summary = {k: res[k] for k in ('path', 'engine', 'saved_model_reopen_checked', 'objects_count', 'coating_transfer', 'warnings') if k in res}
+        if res.get('ray_trace'):
+            summary['ray_trace'] = res['ray_trace']
+            summary['detectors'] = res['detectors']
+        if res.get('zrd_routes'):
+            summary['zrd_routes'] = dict(
+                launched_rays=res['zrd_routes']['launched_rays'],
+                total_routes=res['zrd_routes']['total_routes'],
+                total_detected_power=res['zrd_routes']['total_detected_power'],
+                top_routes=res['zrd_routes']['routes'][:10],
+            )
+        print(json.dumps(dict(ok=True, **summary), ensure_ascii=False))
+        return 0
     else:
         from .zemax import compare
         kw={k:getattr(args,k) for k in ('install','cache','config') if getattr(args,k,None) is not None}

@@ -54,6 +54,10 @@ from .zmx_nonseq import (
     split_zmx_configs,
     strip_ignored_zmx_surfaces,
 )
+from .zmx_nsc import (
+    compile_ope_to_nsc_spec,
+    export_ope_to_zmx_nsc,
+)
 
 def extract_zmx_text(model_path, *, config=None, agf_dir=None):
     """Parse a .zmx file directly in Python and return a validated ope-lens-exchange-v1 dict."""

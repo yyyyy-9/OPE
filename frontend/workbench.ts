@@ -204,7 +204,9 @@ function chrome(): void {
     el<HTMLButtonElement>('cancel').disabled = !tasks.busy;
     el<HTMLButtonElement>('calculate').textContent = analysis.operation() === 'compensate' ? '优化' : analysis.operation() === 'scan' ? '扫描' : '计算';
     el('calculate').hidden = analysis.operation() === 'trace';
-    el<HTMLButtonElement>('calculate').disabled = tasks.busy || !connected || (analysis.operation() === 'compensate' && !runtime?.torch.available);
+    const compMethod = analysis.options(current(), 'compensate').method;
+    const needsTorch = analysis.operation() === 'compensate' && (compMethod === 'torch-lbfgs' || compMethod === 'scipy-lbfgs');
+    el<HTMLButtonElement>('calculate').disabled = tasks.busy || !connected || (needsTorch && !runtime?.torch.available);
     for (const id of ['export-result', 'export-csv'])
         el<HTMLButtonElement>(id).disabled = !activeResult();
     for (const id of ['export-analysis', 'copy-analysis'])
@@ -227,7 +229,8 @@ function renderAnalyses(): void {
     if (!store)
         return;
     const m = current(), detectors = analysis.reconcileDetectors(m), d = data();
-    analysis.stopOptions = Object.fromEntries((description?.surfaces || []).filter(r => ['refract', 'stop', 'aperture'].includes(r.interaction)).map(r => [r.id, r.name + ' · ' + r.id]));
+    analysis.actuatorSurfaces = (description?.surfaces || []).map(r => ({id:r.id, label:r.name+' · '+r.id, kind:r.interaction}));
+    analysis.stopOptions = Object.fromEntries((description?.surfaces || []).filter(r => ['refract', 'stop', 'aperture', 'mirror', 'phase'].includes(r.interaction)).map(r => [r.id, r.name + ' · ' + r.id]));
     keepEditing([el('analysis-options')], () => { el('analysis-options').dataset.context = m.id + ':' + analysis.operation(); analysis.set(m, d); });
     analysis.bindFigures();
     choice('analysis-kind').replaceChildren(...Object.entries(m.mode === 'sequential' ? sequentialAnalyses : nonsequentialAnalyses).map(([id, label]) => new Option(label, id)));
@@ -529,14 +532,32 @@ function applyPhase(): void {
     const r = data().compensation;
     if (!r)
         return;
+    const compModel = r.compensated_model as OpticalModel | null | undefined;
+    if (compModel && Array.isArray(compModel.elements)) {
+        const targetId = r.actuator?.surface_id || r.phase_surface?.id || '';
+        const label = r.actuator?.mode === 'zernike_sag' ? '应用自由曲面波前补偿' : '应用公共相位补偿';
+        edit(label, m => {
+            m.elements = clone(compModel.elements);
+            m.media = clone(compModel.media);
+            if (compModel.analysis.stop_id) m.analysis.stop_id = compModel.analysis.stop_id;
+            if (compModel.analysis.performance_options) m.analysis.performance_options = clone(compModel.analysis.performance_options);
+            invalidateRoute(m);
+        });
+        if (targetId)
+            selection.choose({ elementId: targetId, surfaceId: targetId });
+        return;
+    }
+    if (!r.phase_surface || typeof r.phase_insert_index !== 'number')
+        throw Error('当前补偿结果未提供可写回的模型或相位安装面');
     if (current().elements.some(e => e.type !== 'interface'))
         throw Error('应用相位安装面目前要求显式表面处方；未自动转换实体器件');
-    const target = current().elements.find(e => e.id === r.phase_surface.id);
+    const p = r.phase_surface, index = r.phase_insert_index;
+    const target = current().elements.find(e => e.id === p.id);
     edit('应用公共相位补偿', m => {
         if (target)
             object(m.elements.find(e => e.id === target.id)!.parameters.interaction).phase_coeff_nm = clone(r.coeff_nm);
         else {
-            const phase = newElement('interface', r.phase_surface.id), p = r.phase_surface, index = r.phase_insert_index;
+            const phase = newElement('interface', p.id);
             phase.name = '公共补偿相位面';
             phase.position_mm = clone(p.origin_mm);
             phase.rotation_deg = clone(p.rotation_deg || [0, 0, 0]);
@@ -547,7 +568,7 @@ function applyPhase(): void {
             invalidateRoute(m);
         }
     });
-    selection.choose({ elementId: r.phase_surface.id, surfaceId: r.phase_surface.id });
+    selection.choose({ elementId: p.id, surfaceId: p.id });
 }
 async function save(as = false): Promise<void> {
     await files.save(as);

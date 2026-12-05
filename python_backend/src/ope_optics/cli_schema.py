@@ -192,7 +192,11 @@ _COMMAND_EXAMPLES: dict[str, list[str]] = {
     'scan': ['optics.cmd scan model.ope.json --options-file scan_opts.json --out-dir output/scan1 --force'],
     'export': ['optics.cmd export output/trace1/result.json --kind interference_npz --out fields.npz --force'],
     'analyze': ['optics.cmd analyze model.ope.json --out analysis.json --force'],
-    'compensate': ['optics.cmd compensate model.ope.json --options-file flex_opts.json --out comp.json --force'],
+    'compensate': [
+        'optics.cmd compensate model.ope.json --grid 9 --out comp.json --force',
+        'optics.cmd compensate model.ope.json --method bidirectional --field-index 0 --out bt.json --force',
+        'optics.cmd compensate model.ope.json --options-file flex_opts.json --out comp.json --force',
+    ],
     'exchange inspect-zmx': ['optics.cmd exchange inspect-zmx system.zmx'],
     'exchange split-configs': ['optics.cmd exchange split-configs multi.zmx --out-dir output/split_zmx --force'],
     'exchange strip-ignored': ['optics.cmd exchange strip-ignored single.zmx --out output/clean.zmx --force'],
@@ -204,6 +208,7 @@ _COMMAND_EXAMPLES: dict[str, list[str]] = {
     'exchange zmx-to-ope': ['optics.cmd exchange zmx-to-ope system.zmx --config 1 --engine text --out cfg1.ope.json --force'],
     'exchange zmx-to-nonseq': ['optics.cmd exchange zmx-to-nonseq cavity.zmx --detector-placement cavity_inline --ar-upstream --out cav_ns.ope.json --force'],
     'exchange ope-to-zmx': ['optics.cmd exchange ope-to-zmx cfg1.ope.json --engine text --strict --out rebuilt.zmx --force'],
+    'exchange ope-to-zmx-nsc': ['optics.cmd exchange ope-to-zmx-nsc cavity_nonseq.ope.json --spec-only --out cavity_nsc_spec.json --force'],
     'exchange compare': ['optics.cmd exchange compare system.zmx --wave 1 --grid 9 --out cmp.json --force'],
 }
 

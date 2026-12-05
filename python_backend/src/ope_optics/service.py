@@ -223,7 +223,7 @@ class Jobs:
         self.thread.join(timeout=15)
 
 
-LEGACY={'openapi.json','index.html','compat.js','execution-protocol.js','python_backend/src/ope_optics/execution.schema.json','color-map.js','README.md','MODEL.md','PATENT_EXAMPLE.md','REFERENCES.md','THIRD_PARTY_NOTICES.md','WAVE_OPTICS.md','RAY_WAVE_HANDOFF.md','API.md','LICENSE','COPYRIGHT','PUBLIC_SOURCE_POLICY.json','LICENSING.md','RIGHTS.json','python_backend/LICENSE','python_backend/COPYRIGHT','python_backend/RIGHTS.json','python_backend/THIRD_PARTY_NOTICES.md','python_backend/README.md','python_backend/MODEL.md','docs/PRINCIPLES.md','docs/AGENT_QUICKSTART.md','docs/ARCHITECTURE.md','docs/OPTICS_DATA_CONTRACT.md','docs/EXECUTION_CONTRACT.md','vendor/three-r161.js','vendor/controls-r161.js','vendor/THREE-LICENSE.txt','vendor/VITE-LICENSE.md','docs/us6317448b1_fig10.png','docs/workbench_2d.png','docs/workbench_3d.png'}
+LEGACY={'openapi.json','index.html','compat.js','execution-protocol.js','python_backend/src/ope_optics/execution.schema.json','color-map.js','README.md','MODEL.md','PATENT_EXAMPLE.md','REFERENCES.md','THIRD_PARTY_NOTICES.md','WAVE_OPTICS.md','RAY_WAVE_HANDOFF.md','API.md','LICENSE','COPYRIGHT','LICENSING.md','RIGHTS.json','python_backend/LICENSE','python_backend/COPYRIGHT','python_backend/RIGHTS.json','python_backend/THIRD_PARTY_NOTICES.md','python_backend/README.md','python_backend/MODEL.md','docs/PRINCIPLES.md','docs/AGENT_QUICKSTART.md','docs/ARCHITECTURE.md','docs/OPTICS_DATA_CONTRACT.md','docs/EXECUTION_CONTRACT.md','vendor/three-r161.js','vendor/controls-r161.js','vendor/THREE-LICENSE.txt','vendor/VITE-LICENSE.md','docs/us6317448b1_fig10.png','docs/workbench_2d.png','docs/workbench_3d.png'}
 
 
 def _discover_sequential_examples(root):

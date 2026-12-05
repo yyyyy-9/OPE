@@ -75,7 +75,7 @@
         $taskD = $taskResult.details
         $taskLines = @('Python: ' + ($taskD.python_version -join '.'), 'NumPy: ' + $taskD.numpy + '    SciPy: ' + $taskD.scipy)
         if ($taskD.torch.available) { $taskLines += 'Torch: ' + $taskD.torch.version + ' (CPU / float64 梯度检查通过)' }
-        else { $taskLines += @('Torch 不可用：' + $taskD.torch.error, '基础追迹可以使用；多视场联合优化需要改选含 Torch 的环境。') }
+        else { $taskLines += @('Torch 不可用：' + $taskD.torch.error, '基础追迹与默认免 PyTorch 波前补偿（direct-newton / direct-fermat / bidirectional）均可用；仅自动微分 L-BFGS 优化需要含 Torch 的环境。') }
         $taskOutput.Text = $taskLines -join "`r`n"
         $taskStart.Enabled = $true
       } else { $taskOutput.Text = '此环境无法启动软件：' + "`r`n" + $taskResult.error }

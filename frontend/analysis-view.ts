@@ -10,7 +10,7 @@ import { fieldLabel } from './field-labels.js';
 import executionSchema from '../python_backend/src/ope_optics/execution.schema.json' with { type: 'json' };
 import { modelDetectors, resolveDetectorId, type DetectorChoice } from './detector-state.js';
 const amplitudeAnalysis = { amplitudes: '接收面复振幅' };
-export const sequentialAnalyses = { spot: '点列图', fan: '光扇图', wavefront: '波前 / OPD', mtf: 'MTF', defocus: '离焦 MTF', distortion: '畸变', curvature: '场曲 / 像散', vignetting: '有效瞳 / 渐晕', psf: 'PSF / 围圈能量', aberration: '波像差基函数诊断', compensation: '多视场相位补偿', detector: '接收面落点', pixels: '像元信号', ...amplitudeAnalysis };
+export const sequentialAnalyses = { spot: '点列图', fan: '光扇图', wavefront: '波前 / OPD', mtf: 'MTF', defocus: '离焦 MTF', distortion: '畸变', curvature: '场曲 / 像散', vignetting: '有效瞳 / 渐晕', psf: 'PSF / 围圈能量', aberration: '波像差基函数诊断', compensation: '波前补偿', detector: '接收面落点', pixels: '像元信号', ...amplitudeAnalysis };
 export const nonsequentialAnalyses = { detector: '接收面点列', pixels: '像元信号', ...amplitudeAnalysis, paths: '路径 / 分支', power: '功率预算', scan: '波长响应', wave: '标量复场传播' };
 export interface AnalysisData {
     trace: OpticalTrace | null;
@@ -25,10 +25,11 @@ export interface AnalysisActions {
     route: (index: number) => void;
     applyPhase: () => void;
 }
-const namedOptions: Record<string, string> = { pupil_sampling: '瞳坐标约定', grid_size: '计算瞳网格', pupil_fraction: '瞳半径比例', fft_size: 'FFT 网格', fan_samples: '光扇每轴样本数', max_frequency_lp_mm: 'MTF 频率上限 / lp·mm⁻¹', mtf_frequency_lp_mm: '离焦 MTF 频率 / lp·mm⁻¹', defocus_span_mm: '离焦范围 ± / mm', defocus_samples: '离焦计算点数', max_iterations: '最大优化迭代', regularization: '相位正则权重', method: '优化算法' };
+const namedOptions: Record<string, string> = { pupil_sampling: '瞳坐标约定', grid_size: '计算瞳网格', pupil_fraction: '瞳半径比例', fft_size: 'FFT 网格', fan_samples: '光扇每轴样本数', max_frequency_lp_mm: 'MTF 频率上限 / lp·mm⁻¹', mtf_frequency_lp_mm: '离焦 MTF 频率 / lp·mm⁻¹', defocus_span_mm: '离焦范围 ± / mm', defocus_samples: '离焦计算点数', max_iterations: '最大优化迭代', regularization: '相位正则权重', method: '优化算法', warm_start: '费马初值热启动', field_index: '目标视场', pupil_scope: '照明范围', actuator: '补偿方式', surface_id: '补偿面', zernike_terms: 'Zernike 项数', zernike_indexing: '编号约定', freeze_piston_tilt: '同时固定倾斜项', norm_radius_mm: '归一化半径 / mm' };
 export class AnalysisView {
     private figureIndex = 0;
     bindFigures(): void { const figures = Array.from(this.host.querySelectorAll('svg')); this.figureIndex = Math.min(this.figureIndex, Math.max(0, figures.length - 1)); const select = (index: number) => { this.figureIndex = index; this.lastSvg = figures[index] || null; figures.forEach((svg, i) => svg.classList.toggle('figure-selected', i === index)); }; figures.forEach((svg, i) => { svg.tabIndex = 0; svg.style.cursor = 'pointer'; svg.setAttribute('title', '点击选择此图，再使用上方图片或复制按钮'); svg.onclick = () => select(i); svg.onfocus = () => select(i); }); select(this.figureIndex); }
+    actuatorSurfaces: {id:string; label:string; kind:string}[] = [];
     stopOptions: Record<string, string> = {};
     kind = 'spot';
     fieldId = 'all';
@@ -70,8 +71,12 @@ export class AnalysisView {
         }
         if (op === 'wave')
             return effectiveOptions(op, { stop_after: number(object(model.analysis.wave_options || {}).stop_after, Array.isArray(model.wave?.stages) ? model.wave.stages.length : 0) });
-        if (op === 'performance' || op === 'compensate')
-            return effectiveOptions(op, model.analysis[op + '_options'] as Record<string, unknown> || {});
+        if (op === 'performance')
+            return effectiveOptions(op, model.analysis.performance_options as Record<string, unknown> || {});
+        if (op === 'compensate') {
+            const raw = model.analysis.compensate_options as Record<string, unknown> || {};
+            return effectiveOptions(op, raw);
+        }
         return effectiveOptions(op);
     }
     set(model: OpticalModel, data: AnalysisData): void {
@@ -128,17 +133,42 @@ export class AnalysisView {
         else if (operation === 'compensate') {
             const r = data.compensation;
             if (!r) {
-                message(this.host, '在系统内部安全间隙自动设置一张公共相位面，拟合多视场波前补偿。当前需单色有限物点和 PyTorch CPU；SciPy 选项也使用 Autograd 梯度。');
+                message(this.host, '支持免 PyTorch 的费马牛顿重追（direct-newton，默认）、一步费马直算（direct-fermat）、单视场精确双向追迹（bidirectional）以及 PyTorch/SciPy 自动微分 L-BFGS 波前补偿。');
                 return;
             }
-            this.note(`执行已结束；梯度判据 ${r.convergence?.converged ? '达到' : '未达到'}。${r.convergence?.reason || r.optimizer.termination}`, !r.convergence?.converged);
-            this.table(['视场', '之前 RMS / nm', '之后 RMS / nm'], r.fields.map(f => [fieldLabel(this.model!, f.field_id), format(f.before_rms_nm), format(f.after_rms_nm)]));
-            if (r.held_out?.length) {
+            const conv = r.convergence;
+            const optInfo = r.optimizer;
+            const isConv = conv ? Boolean(conv.converged) : Boolean(r.converged);
+            const reason = conv?.reason || optInfo?.termination || (isConv ? 'converged' : 'not_converged');
+            const act = r.actuator;
+            const fields = Array.isArray(r.fields) ? r.fields : [];
+            const coeffCount = act?.zernike_terms ?? (Array.isArray(r.coeff_nm) ? r.coeff_nm.length : 0);
+            if (act)
+                this.note(`实际补偿对象：${act.mode === 'zernike_sag' ? '自由曲面面形' : '理想相位面'} · ${act.surface_id}（${coeffCount} 项 ${act.zernike_indexing || ''}，算法 ${r.method || ''}）`);
+            this.note(`执行已结束；收敛判据 ${isConv ? '达到' : '未达到'}（${reason}）。`, !isConv);
+            if (r.sampling) {
+                this.note(`光阑 ${r.stop_id}（${r.stop_selection === 'declared' ? '指定' : '自动'}） · ${r.sampling.pupil_scope === 'full' ? '全瞳设计' : '实际照明'} · ${r.sampling.grid_size} × ${r.sampling.grid_size}`);
+                this.note('下表以各次追迹的主光线落点为参考，样本数为采用数 / 瞳内总数。');
+            }
+            if (fields.length)
+                this.table(['视场', '样本', '之前 RMS / nm', '之后 RMS / nm'], fields.map(f => [fieldLabel(this.model!, f.field_id), f.sampling ? f.sampling.used + ' / ' + f.sampling.requested : '—', format(f.before_rms_nm), format(f.after_rms_nm)]));
+            if (Array.isArray(r.held_out) && r.held_out.length) {
                 this.host.append(node('h3', '', '保留视场'));
                 this.table(['视场', '之前 / nm', '之后 / nm'], r.held_out.map(f => [fieldLabel(this.model!, f.field_id), format(f.before_rms_nm), format(f.after_rms_nm)]));
             }
-            this.note(`梯度最大值 ${format(r.gradient_max)}，实际迭代 ${r.optimizer.iterations}/${r.optimizer.iteration_limit}。`);
-            this.host.append(button('将补偿相位写入模型', this.actions.applyPhase));
+            if (r.bidirectional_metrics) {
+                const bm = r.bidirectional_metrics;
+                this.note(`固定目标点波前 RMS · ${format(bm.before_rms_nm)} → ${format(bm.after_rms_nm)} nm`);
+                if (bm.after_image_plane_spot_rms_um != null && bm.after_closest_approach_rms_um != null)
+                    this.note(`补偿后像面点列 RMS（相对目标点） ${format(bm.after_image_plane_spot_rms_um)} µm · 光线至目标点最短距离 RMS ${format(bm.after_closest_approach_rms_um)} µm`);
+                this.note(`双向追迹（${fieldLabel(this.model!,bm.field_id)}）：逆向瞄准最大误差 ${format(bm.max_backward_aim_error_mm)} mm，Zernike 拟合残差 ${format(bm.basis_projection_rms_nm)} nm，广义斯涅尔梯度残差 ${format(bm.snell_gradient_rms_rad)} rad。`);
+            }
+            const iterText = optInfo ? `，实际迭代 ${optInfo.iterations}/${optInfo.iteration_limit}` : '';
+            const stepText = typeof conv?.last_step_nm === 'number' && Number.isFinite(conv.last_step_nm) ? `，末步长 ${format(conv.last_step_nm)} nm` : '';
+            this.note(`梯度最大值 ${format(r.gradient_max)}${stepText}${iterText}。`);
+            const canApply = Boolean(r.compensated_model) || (Boolean(r.phase_surface) && Number.isInteger(r.phase_insert_index));
+            if (canApply)
+                this.host.append(button(act?.mode === 'zernike_sag' ? '将补偿面形写入模型' : '将补偿相位写入模型', this.actions.applyPhase));
         }
     }
     private chart(series: Series[], x: string, y: string, options: Parameters<typeof plot>[4] = {}, host = this.host): void { this.lastSvg = plot(host, series, x, y, options); }
@@ -456,13 +486,32 @@ export class AnalysisView {
         host.replaceChildren();
         const edit = (label: string, f: (m: OpticalModel) => void) => this.actions.edit(label, f);
         if (operation === 'performance' || operation === 'compensate') {
-            const opt = { ...effectiveOptions(operation), ...(model.analysis[operation + '_options'] as JsonObject || {}) };
+            const rawOpt = model.analysis[operation + '_options'] as JsonObject || {};
+            const opt = effectiveOptions(operation, rawOpt);
+            const bidirectional = opt.method === 'bidirectional';
+            const iterative = ['torch-lbfgs','scipy-lbfgs'].includes(String(opt.method));
             const definitions = executionSchema.$defs as unknown as Record<string, JsonValue>;
             const rules = object(object(definitions[executionSchema['x-operations'][operation]]).properties);
             for (const [key, value] of Object.entries(opt)) {
+                if (operation === 'compensate' && (
+                    (key === 'field_index' && !bidirectional) ||
+                    (key === 'warm_start' && !iterative) ||
+                    (key === 'max_iterations' && !iterative && opt.method !== 'direct-newton') ||
+                    (key === 'regularization' && bidirectional) || key === 'basis'
+                )) continue;
                 const rule = object(rules[key]), allowed = Array.isArray(rule.enum) ? rule.enum : null;
                 const commit = (v: JsonValue) => edit('分析设置', m => {
-                    const next = { ...opt, [key]: v };
+                    const next: Record<string, unknown> = { ...opt, [key]: v };
+                    if (key === 'method' && v === 'bidirectional') {
+                        if (next.actuator !== 'phase') next.surface_id = '';
+                        next.actuator = 'phase';
+                        const fields = Array.isArray(m.illumination.fields) ? m.illumination.fields.map(f => object(f)) : [];
+                        if (!Number(fields[Number(next.field_index)]?.weight ?? 0))
+                            next.field_index = Math.max(0, fields.findIndex(f => Number(f.weight ?? 1)>0));
+                    }
+                    if (key === 'actuator') {
+                        next.surface_id = v === 'phase' ? '' : this.actuatorSurfaces.find(s => ['refract','mirror'].includes(s.kind))?.id || '';
+                    }
                     if (operation === 'performance' && key === 'grid_size') {
                         const candidates = (object(rules.fft_size).enum as number[]).filter(n => n >= 2 * (Number(v) - 1));
                         if (Number(next.fft_size) < candidates[0])
@@ -470,9 +519,30 @@ export class AnalysisView {
                     }
                     m.analysis[operation + '_options'] = next as JsonObject;
                 });
-                const labels: Record<string, string> = { 'torch-lbfgs': 'PyTorch CPU / L-BFGS', 'scipy-lbfgs': 'SciPy + Autograd', exit_plane: '固定出瞳平面', normalized_stop: '平面 STOP 归一瞳' };
+                if (key === 'field_index' || key === 'surface_id') {
+                    const choices: Record<string,string> = {};
+                    if (key === 'field_index') {
+                        const fields = Array.isArray(model.illumination.fields) ? model.illumination.fields : [];
+                        fields.forEach((row,i) => {
+                            const f = object(row);
+                            if (Number(f.weight ?? 1)>0) choices[String(i)] = fieldLabel(model,String(f.id));
+                        });
+                        if (!(String(value) in choices)) choices[String(value)] = '请选择有效视场';
+                    } else {
+                        const phase = opt.actuator === 'phase';
+                        choices[''] = phase ? '自动选用相位面或在光阑附近插入' : '请选择折射面或反射面';
+                        for (const s of this.actuatorSurfaces)
+                            if (phase ? s.kind === 'phase' : ['refract','mirror'].includes(s.kind)) choices[s.id] = s.label;
+                    }
+                    const control = select(String(value), choices, v => commit(key==='field_index' ? Number(v) : v));
+                    control.dataset.option = key;
+                    host.append(field(namedOptions[key],control));
+                    continue;
+                }
+                const labels: Record<string, string> = { illuminated: '实际照明', full: '全瞳设计（保留器件截光）', aimed_stop: '三维光阑瞄准', phase: '相位面', zernike_sag: '实体面形', fringe: 'Fringe', noll: 'Noll', osa: 'OSA', 'torch-lbfgs': 'PyTorch CPU / L-BFGS', 'scipy-lbfgs': 'SciPy + Autograd', 'direct-fermat': '费马一步直算（无 Torch）', 'direct-newton': '费马牛顿重追（无 Torch）', 'bidirectional': '双向正逆追迹（单场, 无 Torch）', exit_plane: '固定出瞳平面', normalized_stop: '平面 STOP 归一瞳' };
                 const choices = allowed ? Object.fromEntries(allowed.map(v => [String(v), labels[String(v)] || (key === 'grid_size' || key === 'fft_size' ? `${v} × ${v}` : String(v))])) : null;
-                const control = choices ? select(String(value), choices, v => commit(allowed!.find(item => String(item) === v)!)) : scalarInput(value as JsonValue, 'number', commit);
+                const control = choices ? select(String(value), choices, v => commit(allowed!.find(item => String(item) === v)!)) : scalarInput(value as JsonValue, rule.type === 'boolean' ? 'boolean' : 'number', commit);
+                if (key === 'actuator' && bidirectional) control.disabled = true;
                 if (control instanceof HTMLInputElement) {
                     if (typeof rule.minimum === 'number')
                         control.min = String(rule.minimum);

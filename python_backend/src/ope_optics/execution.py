@@ -35,12 +35,18 @@ def validate(value,rule=None,path='$'):
 def options(operation,raw=None):
     if operation not in SCHEMA['x-operations']:raise ValueError('Unknown operation')
     rule=SCHEMA['$defs'][SCHEMA['x-operations'][operation]];raw={} if raw is None else raw;validate(raw,rule,'options');out=dict(raw)
+    legacy=rule['x-legacy-options'] if operation=='compensate' and raw.get('basis')=='legacy8' else None
     for key,value in rule['properties'].items():
+        if legacy and key not in legacy:continue
         if key in out and value.get('type')=='integer':out[key]=int(out[key])
         if key not in out and 'default'in value:out[key]=value['default']
     return out
 
 def request(operation,document,raw=None):
+    if operation=='performance' and isinstance(document,dict) and document.get('schema') in ('ope-optical-model-v1','ope-optical-project-v1'):
+        from .optical_model import project_model
+        saved=project_model(document).get('analysis',{}).get('performance_options',{})
+        raw={**saved,**(raw or {})}
     r=dict(schema='ope-execution-v1',operation=operation,document=json.loads(json.dumps(document,allow_nan=False)),options=options(operation,raw));validate(r);return r
 
 def canonical(value):
@@ -72,7 +78,7 @@ def recorded(operation):
             import numpy,scipy
             result['execution']=dict(schema='ope-execution-record-v1',state='completed',request=descriptor,request_sha256=digest(descriptor),canonicalization='ope-binary64-tree-v1',
                 backend=dict(name=result.get('backend','python-cpu'),version=__version__,source_sha256=source_hash,python=sys.version.split()[0],numpy=numpy.__version__,scipy=scipy.__version__),elapsed_s=time.perf_counter()-start)
-            if operation=='compensate':result['execution']['backend']['torch']=sys.modules['torch'].__version__
+            if operation=='compensate' and 'torch' in sys.modules:result['execution']['backend']['torch']=sys.modules['torch'].__version__
             return result
         return wrapped
     return decorator

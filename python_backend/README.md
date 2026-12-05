@@ -1,4 +1,4 @@
-# `ope-optics` · Python 光学计算与互转核心（`0.7.2`）
+# `ope-optics` · Python 光学计算与互转核心（`0.7.6`）
 
 `ope-optics` 是 Optical Path Explorer 的独立 Python 计算包，提供双模（顺序 / SoA 非序列）三维几何追迹、多层膜偏振相干场与 `.npz` 干涉后处理、任意平面矢量角谱重排（ASR）与高 NA Richards-Wolf 衍射、PyTorch `float64` 可微波前补偿、无许可证 Zemax `.zmx + .AGF` 双向互转，以及 CLI / 本地 HTTP / STDIO MCP 接口。
 
@@ -16,6 +16,8 @@ python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 
 在 Windows Python 3.13 下，也可在 `python_backend/` 目录执行 `cpu_setup.cmd` 按 `requirements-cpu.lock.txt` 建立本地 `.venv`。
 
+通用波前补偿默认使用 `direct-newton`，无需 PyTorch；`bidirectional` 用于单视场双向求解。`torch-lbfgs` 与 `scipy-lbfgs` 使用可选的 CPU PyTorch。详细参数见 [API](../API.md)。
+
 ## 快速验证与命令行入口
 
 ```powershell
@@ -23,7 +25,7 @@ python -m ope_optics --version
 python -m ope_optics selfcheck --references --app-root .
 python -m ope_optics inspect python_backend/examples/agent_singlet.json --out-dir output/singlet --force
 python -m ope_optics analyze python_backend/examples/sequential_singlet.json --out output/analyze.json --force
-python -m ope_optics compensate python_backend/examples/sequential_singlet.json --grid 9 --iterations 15 --method scipy-lbfgs --out output/comp.json --force
+python -m ope_optics compensate python_backend/examples/sequential_singlet.json --grid 9 --iterations 15 --method direct-newton --out output/comp.json --force
 ```
 
 ## Python API 示例

@@ -453,3 +453,148 @@ def compare(model_path,*,out,install=DEFAULT_INSTALL,grid=9,fraction=.95,rim=16,
     result['provenance']['result_files_sha256']={s:hashlib.sha256(target.with_suffix(s).read_bytes()).hexdigest() for s in ('.npz','.exchange.json','.ope.json')}
     target.write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8',newline='\n')
     return result
+
+
+def check_nsc_readback(expected_spec, readback):
+    """Verify reopened OpticStudio NSC object table matches the compiled `ope-zmx-nsc-spec-v1` prescription."""
+    exp_objs = expected_spec.get('objects') or []
+    act_objs = (readback or {}).get('objects') or []
+    if len(exp_objs) != len(act_objs):
+        raise ValueError(f'Native NSC object count changed on reopen: expected {len(exp_objs)}, got {len(act_objs)}')
+    for idx, (eo, ao) in enumerate(zip(exp_objs, act_objs), 1):
+        ep = np.asarray(eo['position_mm'], dtype=float)
+        ap = np.asarray(ao['position_mm'], dtype=float)
+        if float(np.max(np.abs(ep - ap))) > 1e-6:
+            raise ValueError(f'Native NSC position mismatch at object #{idx} ({eo["nsc_type"]}): {ep.tolist()} vs {ap.tolist()}')
+        et = np.asarray(eo['tilt_xyz_deg'], dtype=float)
+        at = np.asarray(ao['tilt_xyz_deg'], dtype=float)
+        # Compare angle difference modulo 360 deg
+        dt = np.abs(((et - at + 180.0) % 360.0) - 180.0)
+        if float(np.max(dt)) > 1e-4:
+            raise ValueError(f'Native NSC tilt mismatch at object #{idx} ({eo["nsc_type"]}): {et.tolist()} vs {at.tolist()}')
+        exp_coats = eo.get('face_coatings') or {}
+        act_faces = ao.get('faces') or []
+        for k, expected_c in exp_coats.items():
+            ec = str(expected_c or '').strip().upper()
+            if not ec:
+                continue
+            matched_faces = [
+                f for f in act_faces
+                if k.lower() == 'all' or k.lower() in str(f.get('name') or '').lower()
+            ]
+            if not matched_faces:
+                raise ValueError(f'Native NSC face {k!r} not found at object #{idx} ({eo["nsc_type"]})')
+            for mf in matched_faces:
+                ac = str(mf.get('coating') or '').strip().upper()
+                if ac != ec:
+                    raise ValueError(
+                        f'Native NSC coating rejected or changed at object #{idx} ({eo["nsc_type"]} {mf.get("name")}): '
+                        f'expected {ec!r}, got {ac!r}'
+                    )
+
+
+def run_native_nsc(
+    nsc_spec,
+    model_path,
+    *,
+    trace=False,
+    zrd_summary=False,
+    detector_csv_dir=None,
+    install=DEFAULT_INSTALL,
+    cache=None,
+    timeout=300,
+):
+    """Build, reopen-verify, optionally trace, and atomically publish a native OpticStudio MODE NSC `.zmx`."""
+    if os.name != 'nt':
+        raise ValueError('Native ZOS-API NSC builder requires Windows with Ansys Zemax OpticStudio; use compile_ope_to_nsc_spec() for portable spec export')
+    from .exchange_publish import staged_file
+
+    install = Path(install)
+    model_path = Path(model_path).resolve()
+    cache = Path(cache or Path.cwd() / 'artifacts/zemax_bridge').resolve()
+    cache.mkdir(parents=True, exist_ok=True)
+    src = Path(__file__).with_name('zemax_bridge.cs')
+    refs = [install / name for name in ('ZOSAPI.dll', 'ZOSAPI_Interfaces.dll', 'ZOSAPI_NetHelper.dll')]
+    for file in [src, COMPILER, *refs]:
+        if not file.is_file():
+            raise FileNotFoundError(file)
+    identity = hashlib.sha256(
+        src.read_bytes() + str(install).encode() + b''.join(str(f.stat().st_mtime_ns).encode() for f in refs)
+    ).hexdigest()[:16]
+    exe = cache / ('bridge-' + identity + '.exe')
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    if not exe.is_file():
+        cmd = [str(COMPILER), '/nologo', '/target:exe', '/platform:x64', '/out:' + str(exe), '/reference:System.Web.Extensions.dll']
+        cmd += ['/reference:' + str(r) for r in refs] + [str(src)]
+        p = subprocess.run(cmd, capture_output=True, creationflags=flags, timeout=60)
+        if p.returncode:
+            raise RuntimeError((p.stdout + p.stderr).decode('utf-8', errors='replace'))
+
+    with tempfile.TemporaryDirectory(prefix='nsc-', dir=cache, ignore_cleanup_errors=True) as work:
+        folder = Path(work)
+        local_model = folder / model_path.name
+        req = dict(
+            operation='build_nsc',
+            model_path=str(local_model),
+            nsc_spec=nsc_spec,
+            trace_nsc=bool(trace or zrd_summary or detector_csv_dir is not None),
+            zrd_summary=bool(zrd_summary),
+            export_detector_csv=detector_csv_dir is not None,
+        )
+        (folder / 'request.json').write_text(json.dumps(req, ensure_ascii=True, allow_nan=False), encoding='utf-8', newline='\n')
+        stdio_path = Path(tempfile.gettempdir()) / f'ope_zos_nsc_{os.getpid()}.log'
+        rc = 1
+        for attempt in range(2):
+            with stdio_path.open('wb') as log_f:
+                proc = subprocess.Popen(
+                    [str(exe), str(install), str(folder)],
+                    stdin=subprocess.DEVNULL, stdout=log_f, stderr=subprocess.STDOUT, creationflags=flags,
+                )
+                try:
+                    rc = proc.wait(timeout=timeout)
+                    break
+                except subprocess.TimeoutExpired:
+                    subprocess.run(['taskkill', '/F', '/T', '/PID', str(proc.pid)], capture_output=True, creationflags=flags)
+                    proc.kill()
+                    if attempt == 1:
+                        raise TimeoutError(f'Native ZOS-API NSC bridge timed out after {timeout}s') from None
+        log = stdio_path.read_bytes().decode('utf-8', errors='replace')
+        try:
+            stdio_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        try:
+            (cache / 'last_nsc_run.log').write_text(log, encoding='utf-8', newline='\n')
+        except OSError:
+            pass
+        if rc:
+            raise RuntimeError(log)
+
+        readback = json.loads((folder / 'nsc_readback.json').read_text(encoding='utf-8'))
+        check_nsc_readback(nsc_spec, readback)
+
+        with staged_file(model_path) as stage:
+            shutil.copy2(local_model, stage)
+        local_zda = local_model.with_suffix('.ZDA')
+        if local_zda.is_file():
+            shutil.copy2(local_zda, model_path.with_suffix('.ZDA'))
+
+        if detector_csv_dir is not None:
+            csv_dir = Path(detector_csv_dir).resolve()
+            csv_dir.mkdir(parents=True, exist_ok=True)
+            for csv_f in folder.glob('*.csv'):
+                shutil.copy2(csv_f, csv_dir / csv_f.name)
+
+        result = dict(
+            connection=json.loads((folder / 'connection.json').read_text(encoding='utf-8')),
+            adapter_sha256=hashlib.sha256(src.read_bytes()).hexdigest(),
+            saved_model_reopen_checked=True,
+            readback=readback,
+        )
+        if (folder / 'nsc_trace.json').is_file():
+            tr = json.loads((folder / 'nsc_trace.json').read_text(encoding='utf-8'))
+            result['ray_trace'] = dict(succeeded=tr['succeeded'], elapsed_s=tr['elapsed_s'])
+            result['detectors'] = tr['detectors']
+        if (folder / 'nsc_zrd_routes.json').is_file():
+            result['zrd_routes'] = json.loads((folder / 'nsc_zrd_routes.json').read_text(encoding='utf-8'))
+        return result

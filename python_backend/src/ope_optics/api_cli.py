@@ -362,11 +362,21 @@ def build_parser():
     _add_compact_flags(sp)
     _add_out_flags(sp, allow_dir=True)
 
-    sp = _sp('compensate', 'Optimize phase plate or Zernike freeform sag via PyTorch/SciPy L-BFGS')
+    sp = _sp('compensate', 'Compensate wavefront via direct-newton (default, PyTorch-free), direct-fermat, bidirectional back-trace, or PyTorch/SciPy L-BFGS')
     _add_input_arg(sp)
     sp.add_argument('--grid', type=int, help='Alias for options.grid_size')
     sp.add_argument('--iterations', type=int, help='Alias for options.max_iterations')
-    sp.add_argument('--method', choices=('torch-lbfgs', 'scipy-lbfgs'), help='Alias for options.method')
+    from .execution import SCHEMA
+    rules = SCHEMA['$defs']['compensateOptions']['properties']
+    sp.add_argument('--method', choices=rules['method']['enum'], help='Solver, default '+rules['method']['default'])
+    sp.add_argument('--pupil-scope', choices=rules['pupil_scope']['enum'], help=rules['pupil_scope']['description'])
+    sp.add_argument('--pupil-fraction', type=float)
+    sp.add_argument('--actuator', choices=rules['actuator']['enum'])
+    sp.add_argument('--surface-id', help='Existing phase surface or physical sag actuator ID')
+    sp.add_argument('--zernike-terms', type=int)
+    sp.add_argument('--zernike-indexing', choices=rules['zernike_indexing']['enum'])
+    sp.add_argument('--warm-start', dest='warm_start', action='store_true', default=None, help='Seed L-BFGS from direct-fermat initial coefficients (options.warm_start)')
+    sp.add_argument('--field-index', dest='field_index', type=int, help='0-based target field index for --method bidirectional (options.field_index)')
     sp.add_argument('--detector', help='Target detector ID')
     _add_patch_flags(sp)
     _add_options_flags(sp)
@@ -694,7 +704,7 @@ def main(argv):
                 opt = read(opt_file) if opt_file else json.loads(opt_raw) if opt_raw else {}
                 if not isinstance(opt, dict):
                     raise ValueError('--options must be a JSON object')
-                for alias, key in (('grid', 'grid_size'), ('iterations', 'max_iterations'), ('method', 'method')):
+                for alias, key in (('grid', 'grid_size'), ('iterations', 'max_iterations'), ('method', 'method'), ('warm_start', 'warm_start'), ('field_index', 'field_index'), *[(k,k) for k in ('pupil_scope','pupil_fraction','actuator','surface_id','zernike_terms','zernike_indexing') if a.operation=='compensate']):
                     value = getattr(a, alias, None)
                     if value is None:
                         continue

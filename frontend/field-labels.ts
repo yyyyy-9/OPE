@@ -29,10 +29,10 @@ export function fieldLabel(model: OpticalModel, id: string): string {
         const coordinateName = /^(轴上(?:\s|$)|方向角\s*\(|视场角\s*\(|[XY]\s*[+-]?[0-9.]+\s*°)/i;
         return name && !coordinateName.test(name) ? `${name} · ${coordinates}` : coordinates;
     }
-    if (name) return name;
     const p = vector(model.illumination.position), d = vector(f.offset_mm || [0, 0, 0]);
     const x = p[0] + d[0], y = p[1] + d[1];
-    return !x && !y ? '轴上物点 · 0 mm' : !x ? `物高 Y=${format(y)} mm` : `物点 (${format(x)}, ${format(y)}) mm`;
+    const coordinates = !x && !y ? '轴上物点 · 0 mm' : !x ? `物高 Y=${format(y)} mm` : `物点 (${format(x)}, ${format(y)}) mm`;
+    return name && !/^(轴上|物点|物高|field[_ ]?\d+$|[XY]\s*=)/i.test(name) ? name+' · '+coordinates : coordinates;
 }
 export function changeFieldType(model: OpticalModel, type: string): void {
     model.illumination.field_type = type;

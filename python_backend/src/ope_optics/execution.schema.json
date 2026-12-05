@@ -77,9 +77,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "pupil_scope": {"type": "string", "enum": ["illuminated", "full"], "default": "illuminated", "description": "Use illuminated rays or design across the full sampled pupil. Both enforce physical apertures."},
         "pupil_sampling": {
           "type": "string",
-          "enum": ["exit_plane", "normalized_stop"],
+          "enum": ["exit_plane", "normalized_stop", "aimed_stop"],
           "default": "exit_plane"
         },
         "grid_size": {
@@ -234,14 +235,29 @@
     },
     "compensateOptions": {
       "type": "object",
+      "x-legacy-options": ["method", "warm_start", "max_iterations", "grid_size", "regularization"],
       "properties": {
+        "basis": {"type": "string", "enum": ["zernike", "legacy8"]},
+        "pupil_scope": {"type": "string", "enum": ["illuminated", "full"], "default": "illuminated", "description": "Use illuminated rays or design across the full sampled pupil. Both enforce physical apertures."},
         "method": {
           "type": "string",
           "enum": [
             "torch-lbfgs",
-            "scipy-lbfgs"
+            "scipy-lbfgs",
+            "direct-fermat",
+            "direct-newton",
+            "bidirectional"
           ],
-          "default": "torch-lbfgs"
+          "default": "direct-newton"
+        },
+        "warm_start": {
+          "default": false,
+          "type": "boolean"
+        },
+        "field_index": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0
         },
         "max_iterations": {
           "type": "integer",
@@ -294,22 +310,27 @@
           "default": 1e-08
         },
         "zernike_terms": {
+          "default": 16,
           "type": "integer",
           "minimum": 1,
           "maximum": 64
         },
         "zernike_indexing": {
+          "default": "fringe",
           "type": "string",
           "enum": ["fringe", "noll", "osa"]
         },
         "actuator": {
+          "default": "phase",
           "type": "string",
           "enum": ["phase", "zernike_sag"]
         },
         "surface_id": {
+          "default": "",
           "type": "string"
         },
         "pupil_fraction": {
+          "default": 0.95,
           "type": "number",
           "exclusiveMinimum": 0,
           "maximum": 1
@@ -319,6 +340,7 @@
           "exclusiveMinimum": 0
         },
         "freeze_piston_tilt": {
+          "default": false,
           "type": "boolean"
         }
       },

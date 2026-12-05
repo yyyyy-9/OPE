@@ -4,6 +4,6 @@ from .core import trace
 from .wavefront import ReferenceSphere, opd, resample_opd
 from .ope_adapter import from_ope
 
-__version__ = '0.7.2'
+__version__ = '0.7.6'
 __all__ = ['Aperture', 'Surface', 'System', 'Rays', 'trace', 'ReferenceSphere',
            'opd', 'resample_opd', 'from_ope']

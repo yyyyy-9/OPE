@@ -103,6 +103,13 @@ def trace_sequential_system(system, rays, *, virtual_ids=(), backend='numpy', hi
         return (xp.where(at_surface[:, None], lo, p), xp.where(at_surface, t*0, t),
                 xp.where(at_surface[:, None], local_normal, normal), good | at_surface)
 
+    if any(face.kind == 'phase' and len(face.phase_coeff_nm) not in (0, 8) for face in system.surfaces) and not overrides:
+        from .wavefront_compensation import trace_general_phase_system
+        return trace_general_phase_system(
+            system, rays, virtual_ids=virtual_ids, backend=backend,
+            history=history, strict=strict, check_apertures=check_apertures,
+        )
+
     result = trace(system, rays, backend=backend, overrides=overrides, history=history,
                    strict=strict, check_apertures=check_apertures,
                    intersection=intersect if (virtual or touching or cylindrical or freeform) else None)

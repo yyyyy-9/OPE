@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ope-optics"
-version = "0.7.2"
+version = "0.7.6"
 description = "Shared CPU sequential/nonsequential optics, scalar fields and differentiable phase optimization"
 requires-python = ">=3.11"
 license = "GPL-3.0-or-later"

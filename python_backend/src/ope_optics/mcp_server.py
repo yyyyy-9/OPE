@@ -28,6 +28,9 @@ import sys
 from typing import Any
 
 from . import __version__
+from .execution import SCHEMA as EXECUTION_SCHEMA
+
+COMPENSATION_OPTIONS = EXECUTION_SCHEMA["$defs"]["compensateOptions"]["properties"]
 
 
 SERVER_INFO = {
@@ -198,10 +201,10 @@ TOOLS = [
             'type': 'object',
             'required': ['direction'],
             'properties': {
-                'direction': {'type': 'string', 'enum': ['inspect_zmx', 'split_configs', 'strip_ignored', 'zmx_to_ope', 'zmx_to_nonseq', 'ope_to_zmx']},
+                'direction': {'type': 'string', 'enum': ['inspect_zmx', 'split_configs', 'strip_ignored', 'zmx_to_ope', 'zmx_to_nonseq', 'ope_to_zmx', 'ope_to_zmx_nsc']},
                 'input_path': {'type': 'string', 'description': 'Path to .zmx, .ope.json, or ope-lens-exchange-v1 JSON file'},
                 'input_paths': {'type': 'array', 'items': {'type': 'string'}, 'description': 'For zmx_to_nonseq: optional list of already-split single-config .zmx paths instead of one multi-config .zmx'},
-                'out_path': {'type': 'string', 'description': 'Output file path (required for strip_ignored, zmx_to_ope, zmx_to_nonseq, ope_to_zmx; optional JSON output for inspect_zmx)'},
+                'out_path': {'type': 'string', 'description': 'Output file path (required for strip_ignored, zmx_to_ope, zmx_to_nonseq, ope_to_zmx, ope_to_zmx_nsc; optional JSON output for inspect_zmx)'},
                 'out_dir': {'type': 'string', 'description': 'Output directory for split_configs (writes independent single-config *_cfgN.zmx files + split manifest)'},
                 'config': {'type': 'integer', 'description': '1-based Zemax multi-configuration index for zmx_to_ope or strip_ignored'},
                 'configs': {'type': 'array', 'items': {'type': 'integer'}, 'description': '1-based Zemax config indices for split_configs or zmx_to_nonseq (defaults to all)'},
@@ -221,6 +224,12 @@ TOOLS = [
                 'allow_extended': {'type': 'boolean', 'description': 'For ope_to_zmx: export DGRATING / FZERNIKE / SZERNIKE / cylindrical TOROIDAL surfaces (defaults true for text/auto)'},
                 'engine': {'type': 'string', 'enum': ['auto', 'text', 'native'], 'default': 'auto'},
                 'stop_id': {'type': 'string', 'description': 'Optional interior STOP surface ID for ope_to_zmx'},
+                'spec_only': {'type': 'boolean', 'default': False, 'description': 'For ope_to_zmx_nsc: write portable ope-zmx-nsc-spec-v1 JSON without invoking OpticStudio'},
+                'trace_nsc': {'type': 'boolean', 'default': False, 'description': 'For ope_to_zmx_nsc: run native INSCRayTrace after building the NSC .zmx'},
+                'zrd_summary': {'type': 'boolean', 'default': False, 'description': 'For ope_to_zmx_nsc: save and summarize top returning .ZRD ray routes (implies trace_nsc)'},
+                'analysis_rays': {'type': 'integer', 'default': 100000, 'description': 'For ope_to_zmx_nsc: NSC source NumberOfAnalysisRays'},
+                'source_half_width_mm': {'type': 'number', 'description': 'For ope_to_zmx_nsc: override NSC source half-width (mm)'},
+                'detector_half_width_mm': {'type': 'number', 'description': 'For ope_to_zmx_nsc: override DetectorRectangle half-width (mm)'},
                 'agf_dir': {'type': 'string'},
                 'force': {'type': 'boolean', 'default': False},
             },
@@ -425,20 +434,15 @@ TOOLS = [
         },
     },
     {
-        'name': 'ope_compensate_flexwave',
-        'description': 'Run differentiable PyTorch float64 L-BFGS multi-field wavefront compensation (Zernike phase plate at stop or Zernike freeform surface sag).',
+        'name': 'ope_compensate_wavefront',
+        'description': 'Run multi-field wavefront compensation (Zernike phase plate or freeform surface sag) via PyTorch-free direct-Newton (default), direct-Fermat, exact single-field bidirectional Fermat back-trace (bidirectional), or PyTorch float64 L-BFGS (torch-lbfgs/scipy-lbfgs with optional warm_start). Always saves a retraceable compensated model when out_model_path is given.',
         'inputSchema': {
             'type': 'object',
             'required': ['input_path'],
             'properties': {
                 'input_path': {'type': 'string'},
-                'out_model_path': {'type': 'string', 'description': 'Optional output path for the compensated model JSON'},
-                'actuator': {'type': 'string', 'enum': ['phase', 'zernike_sag'], 'default': 'phase'},
-                'surface_id': {'type': 'string'},
-                'zernike_terms': {'type': 'integer', 'default': 16},
-                'zernike_indexing': {'type': 'string', 'enum': ['fringe', 'noll', 'osa'], 'default': 'fringe'},
-                'grid_size': {'type': 'integer', 'default': 11},
-                'max_iterations': {'type': 'integer', 'default': 35},
+                'out_model_path': {'type': 'string', 'description': 'Optional output path for the retraceable compensated model JSON (works for both phase and zernike_sag)'},
+                **{key:rule for key,rule in COMPENSATION_OPTIONS.items() if key!='basis'},
                 'force': {'type': 'boolean', 'default': False},
             },
         },
@@ -876,9 +880,9 @@ def _tool_convert_zmx(args: dict[str, Any], pol: WorkspacePolicy, ctx: dict[str,
                 f"ope_convert_zmx direction={direction!r} requires a .zmx input file, got {Path(inp).name!r}. "
                 "For .ope.json / ope-lens-exchange-v1 JSON export, use direction='ope_to_zmx'."
             )
-    if direction == 'ope_to_zmx' and Path(inp).suffix.lower() == '.zmx':
+    if direction in ('ope_to_zmx', 'ope_to_zmx_nsc') and Path(inp).suffix.lower() == '.zmx':
         raise ValueError(
-            f"ope_convert_zmx direction='ope_to_zmx' requires a .ope.json or ope-lens-exchange-v1 JSON file, got {Path(inp).name!r}. "
+            f"ope_convert_zmx direction={direction!r} requires a .ope.json or ope-lens-exchange-v1 JSON file, got {Path(inp).name!r}. "
             "To inspect or import a .zmx file, use direction='inspect_zmx' or direction='zmx_to_ope'."
         )
 
@@ -996,6 +1000,61 @@ def _tool_convert_zmx(args: dict[str, Any], pol: WorkspacePolicy, ctx: dict[str,
                 findings_count=len(aud.get('findings') or []),
             ),
         )
+
+    if direction == 'ope_to_zmx_nsc':
+        from .zmx_nsc import compile_ope_to_nsc_spec, export_ope_to_zmx_nsc
+        doc = json.loads(inp.read_text(encoding='utf-8-sig'))
+        ctx['loaded_doc'] = doc
+        src_hw = float(args['source_half_width_mm']) if args.get('source_half_width_mm') is not None else None
+        det_hw = float(args['detector_half_width_mm']) if args.get('detector_half_width_mm') is not None else None
+        spec_kw = dict(
+            analysis_rays=int(args.get('analysis_rays', 100000)),
+            source_half_width_mm=src_hw,
+            source_half_height_mm=src_hw,
+            detector_half_width_mm=det_hw,
+            detector_half_height_mm=det_hw,
+            detector_pixels=int(args['detector_pixels']) if args.get('detector_pixels') is not None else None,
+            strict=_opt_bool(args, 'strict', False),
+        )
+        if _opt_bool(args, 'spec_only', False):
+            spec = compile_ope_to_nsc_spec(doc, **spec_kw)
+            atomic_write(str(out_p), json.dumps(spec, ensure_ascii=True, indent=2) + '\n', force)
+            return dict(
+                direction=direction,
+                path=str(out_p.resolve()),
+                schema=spec['schema'],
+                objects_count=len(spec['objects']),
+                coating_transfer=spec['coating_transfer'],
+                warnings=spec['warnings'],
+            )
+        res = export_ope_to_zmx_nsc(
+            doc,
+            out_p,
+            trace=_opt_bool(args, 'trace_nsc', False),
+            zrd_summary=_opt_bool(args, 'zrd_summary', False),
+            force=force,
+            **spec_kw,
+        )
+        out_res = dict(
+            direction=direction,
+            path=res['path'],
+            engine=res['engine'],
+            saved_model_reopen_checked=res['saved_model_reopen_checked'],
+            objects_count=res['objects_count'],
+            coating_transfer=res['coating_transfer'],
+            warnings=res['warnings'],
+        )
+        if res.get('ray_trace'):
+            out_res['ray_trace'] = res['ray_trace']
+            out_res['detectors'] = res['detectors']
+        if res.get('zrd_routes'):
+            out_res['zrd_routes'] = dict(
+                launched_rays=res['zrd_routes']['launched_rays'],
+                total_routes=res['zrd_routes']['total_routes'],
+                total_detected_power=res['zrd_routes']['total_detected_power'],
+                top_routes=res['zrd_routes']['routes'][:10],
+            )
+        return out_res
 
     # direction == 'ope_to_zmx': accepts either an OPE model or an intermediate ope-lens-exchange-v1 JSON
     doc = json.loads(inp.read_text(encoding='utf-8-sig'))
@@ -1307,7 +1366,7 @@ def _tool_propagate_asr(args: dict[str, Any], pol: WorkspacePolicy, ctx: dict[st
     return summary
 
 
-def _tool_compensate_flexwave(args: dict[str, Any], pol: WorkspacePolicy, ctx: dict[str, Any]) -> dict[str, Any]:
+def _tool_compensate_wavefront(args: dict[str, Any], pol: WorkspacePolicy, ctx: dict[str, Any]) -> dict[str, Any]:
     from .agent_tools import load_model_or_zmx
     from .api import execute
     from .api_cli import write as atomic_write
@@ -1318,18 +1377,12 @@ def _tool_compensate_flexwave(args: dict[str, Any], pol: WorkspacePolicy, ctx: d
         _ensure_not_exists(out_m, force)
     loaded_doc = load_model_or_zmx(inp)
     ctx['loaded_doc'] = loaded_doc
-    opts: dict[str, Any] = dict(
-        actuator=_opt_str(args, 'actuator', 'phase'),
-        zernike_terms=_opt_int(args, 'zernike_terms', 16),
-        zernike_indexing=_opt_str(args, 'zernike_indexing', 'fringe'),
-        grid_size=_opt_int(args, 'grid_size', 11),
-        max_iterations=_opt_int(args, 'max_iterations', 35),
-    )
-    if args.get('surface_id'):
-        opts['surface_id'] = args['surface_id']
+    opts = {key:args[key] for key in COMPENSATION_OPTIONS if key in args and key!='basis'}
     comp = execute('compensate', loaded_doc, opts)
     written_model = None
-    if out_m is not None and comp.get('compensated_model'):
+    if out_m is not None:
+        if not comp.get('compensated_model'):
+            raise RuntimeError(f"Compensated model was not generated for actuator={comp.get('actuator')!r}; refused to silently skip out_model_path")
         written_model = atomic_write(str(out_m), json.dumps(comp['compensated_model'], ensure_ascii=True, indent=2) + '\n', force)['path']
     compact_comp = {
         k: v for k, v in comp.items()
@@ -1384,7 +1437,7 @@ _TOOL_HANDLERS = {
     'ope_check_coherent_convergence': _tool_check_coherent_convergence,
     'ope_render_plots': _tool_render_plots,
     'ope_propagate_asr': _tool_propagate_asr,
-    'ope_compensate_flexwave': _tool_compensate_flexwave,
+    'ope_compensate_wavefront': _tool_compensate_wavefront,
     'ope_analyze_interferometry': _tool_analyze_interferometry,
 }
 
