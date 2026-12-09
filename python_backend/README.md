@@ -1,4 +1,4 @@
-# `ope-optics` · Python 光学计算与互转核心（`0.7.6`）
+# `ope-optics` · Python 光学计算与互转核心（`0.7.12`）
 
 `ope-optics` 是 Optical Path Explorer 的独立 Python 计算包，提供双模（顺序 / SoA 非序列）三维几何追迹、多层膜偏振相干场与 `.npz` 干涉后处理、任意平面矢量角谱重排（ASR）与高 NA Richards-Wolf 衍射、PyTorch `float64` 可微波前补偿、无许可证 Zemax `.zmx + .AGF` 双向互转，以及 CLI / 本地 HTTP / STDIO MCP 接口。
 
