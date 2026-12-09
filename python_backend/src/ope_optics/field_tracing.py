@@ -29,14 +29,25 @@ from .asr_diffraction import (
     propagate_semi_analytical,
     propagate_vector_asr,
 )
+from .boundary_mesh import (
+    rasterize_triangle_mask,
+    rasterize_triangle_values,
+    resolve_route_meshes_batch,
+)
 from .coherent import power as field_power, propagate as propagate_phasor
+from .feature_discovery import discover_launch_features
+from .launch_grid import build_launch_grid_metas, mode_groups, physical_mode_labels
 from .models import rotation_xyz
 from .nonsequential import source_rays
+from .polarization import stokes_and_longitudinal_from_field, summarize_stokes
 from .spatial_coherence import (
+    Branch,
     Camera,
     GAUSS_NODES,
     GAUSS_WEIGHTS,
+    _camera_power,
     _cross2,
+    _group_coherent_hits,
     _mesh,
     _route_label,
     _stats,
@@ -44,46 +55,14 @@ from .spatial_coherence import (
 )
 
 
-def _flexible_launch_samples(source: dict):
-    """Extract launch metadata and cell areas for both collimated grids and general/point sources."""
+def _nongrid_launch_samples(source: dict):
+    """Extract launch metadata for point or non-grid sources parameterized by direction cosines."""
     groups = defaultdict(list)
     for ray in source_rays({'scene': {'source': source}}):
         groups[(ray.get('field_id', 'field_0'), ray['lambda_nm'])].append(ray)
     frame = rotation_xyz(source['rotation'])
-    is_finite_grid = (
-        source['kind'] == 'finite'
-        and source.get('sampling', 'grid') == 'grid'
-        and min(source.get('samples_x', 1), source.get('samples_y', 1)) >= 3
-    )
     samples = {}
-    if is_finite_grid:
-        dimensions = np.array([source['width_mm'], source['height_mm']], dtype=float)
-        shape = np.array([source['samples_x'], source['samples_y']], dtype=int)
-        rectangle = source['shape'] == 'rectangle'
-        step = dimensions / np.maximum(shape - 1 if rectangle else shape - (shape % 2), 1)
-        area = float(dimensions.prod() * (1.0 if rectangle else math.pi / 4.0))
-        cell_area = float(step.prod())
-        for rays in groups.values():
-            total_w = sum(r['weight'] for r in rays)
-            density = total_w / max(area, 1e-30)
-            origin = np.asarray(rays[0]['p'], dtype=float)
-            for r in rays:
-                disp = np.asarray(r['p'], dtype=float) - origin
-                xy = disp @ frame[:, :2]
-                idx = tuple(np.rint(xy / step).astype(int))
-                eik = float(np.asarray(r['k'], dtype=float) @ disp)
-                samples[r['source_id']] = dict(
-                    grid_idx=idx,
-                    coord2d=xy,
-                    p=np.asarray(r['p'], dtype=float),
-                    k=np.asarray(r['k'], dtype=float),
-                    launch_eikonal=eik,
-                    amp_scale=math.sqrt(density / max(r['weight'], 1e-30)),
-                    weight=float(r['weight']),
-                )
-        return samples, cell_area, True
-
-    # Point source or non-grid sampling: parametrize by transverse launch direction cosines (u, v)
+    approx_cell = 1e-6
     for rays in groups.values():
         ks = np.asarray([r['k'] for r in rays], dtype=float) @ frame
         uvs = ks[:, :2]
@@ -100,7 +79,7 @@ def _flexible_launch_samples(source: dict):
                 amp_scale=1.0 / math.sqrt(max(approx_cell, 1e-30)),
                 weight=float(r['weight']),
             )
-    return samples, approx_cell, False
+    return samples, approx_cell
 
 
 def _build_triangulation(launch_entries: list[dict], is_grid: bool) -> np.ndarray:
@@ -173,7 +152,8 @@ def _segment_maslov_and_caustic(prev_pts: np.ndarray, curr_pts: np.ndarray, dirs
 
 
 def diagnose_channel(hits: list[dict], launch_entries: list[dict], triangles: np.ndarray,
-                     camera: Camera, wave_nm: float, total_source_rays: int) -> dict:
+                     camera: Camera, wave_nm: float, total_source_rays: int,
+                     *, base_hit_count: int | None = None) -> dict:
     """Inspect ray-tube topology, Fresnel number, and detector incidence to select optimal solver."""
     histories = [h['_spatial_history'] for h in hits]
     n_events = len(histories[0])
@@ -216,7 +196,7 @@ def diagnose_channel(hits: list[dict], launch_entries: list[dict], triangles: np
     n_out = float(histories[0][-1]['index_before'])
     lam_mm = wave_nm * 1e-6 / max(n_out, 1.0)
     fresnel_num = (a_eff * a_eff) / max(lam_mm * max(drift_mm, 1e-9), 1e-15)
-    clipped = len(hits) < total_source_rays
+    clipped = (base_hit_count if base_hit_count is not None else len(hits)) < total_source_rays
 
     # Check intra-triangle residual phase curvature on detector if geometric tube were used
     phase_undersampled = False
@@ -246,26 +226,27 @@ def diagnose_channel(hits: list[dict], launch_entries: list[dict], triangles: np
     )
 
 
-class GeometricTube3D:
+class GeometricTube3D(Branch):
     """General 3D oblique ray-tube coherent branch (lifts the 0.1 rad incidence cap and applies Maslov phase)."""
 
-    def __init__(self, uv, gradient, field, triangles, jacobian, side):
-        self.uv = uv
-        self.gradient = gradient
-        self.field = field
-        self.triangles = triangles
-        self.jacobian = jacobian
-        self.side = side
-
     @classmethod
-    def prepare(cls, hits: list[dict], launch_entries: list[dict], cell_area: float,
-                camera: Camera, wave_nm: float, upstream_maslov: int = 0):
-        triangles = _build_triangulation(launch_entries, all(e['grid_idx'] is not None for e in launch_entries))
+    def _prepare_3d_from_arrays(
+        cls,
+        hits: list[dict],
+        launch_eikonal,
+        amp_scales,
+        triangles: np.ndarray,
+        tri_launch_area: np.ndarray,
+        camera: Camera,
+        wave_nm: float,
+        upstream_maslov: int = 0,
+    ):
         histories = [h['_spatial_history'] for h in hits]
         uv = np.asarray([[h['u_mm'], h['v_mm']] for h in hits], dtype=float)
         tri_uv = uv[triangles]
         area = _cross2(tri_uv[:, 1] - tri_uv[:, 0], tri_uv[:, 2] - tri_uv[:, 0])
-        if np.any(np.abs(area) <= 1e-18) or (area.min() * area.max() <= 0):
+        tri_la = np.asarray(tri_launch_area, dtype=float)
+        if np.any(np.abs(area) <= np.maximum(tri_la * 1e-12, 1e-18)) or (area.min() * area.max() <= 0):
             raise ValueError('Folded ray-tube footprint on detector')
         k = np.asarray([h['direction'] for h in hits], dtype=float) @ camera.frame
         if k[:, 2].min() * k[:, 2].max() <= 0 or np.any(np.abs(k[:, 2]) < 0.02):
@@ -274,47 +255,46 @@ class GeometricTube3D:
         n_out = np.asarray([path[-1]['index_before'] for path in histories], dtype=float)
         gradient = (TAU / (wave_nm * 1e-6)) * n_out[:, None] * k[:, :2]
         raw_field = np.asarray([np.asarray(h['field']['re'], float) + 1j * np.asarray(h['field']['im'], float) for h in hits])
-        source_opl = n_in * np.asarray([e['launch_eikonal'] for e in launch_entries], dtype=float)
+        source_opl = n_in * np.asarray(launch_eikonal, dtype=float)
         maslov_phasor = (-1j) ** (int(upstream_maslov) % 4)
-        # Normal radiative power per unit detector area scales with sqrt(cell_area / |area_uv|):
+        # Normal radiative power per unit detector area scales with sqrt(tri_launch_area / |area_uv|):
         # note |area_uv| already includes the 1/|cos(theta_det)| geometric footprint stretch!
-        weights_launch = np.asarray([e['weight'] for e in launch_entries], dtype=float)
-        unit_e = raw_field / np.maximum(np.linalg.norm(raw_field, axis=-1, keepdims=True), 1e-30)
-        transmitted_power = np.sum(np.abs(raw_field) ** 2, axis=-1)
-        # Scale so |field_vertex|^2 * (cell_area / |area|) * dA_det integrates over triangle |area| to transmitted_power!
-        # Specifically, integral_tri (cell_area / |area|) |field_v|^2 dA = cell_area * |field_v|^2 = w_transmitted
-        # => |field_v| = sqrt(w_transmitted / cell_area)!
         field = (
-            propagate_phasor(unit_e * np.sqrt(transmitted_power / max(cell_area, 1e-30))[:, None], source_opl, wave_nm)
+            propagate_phasor(raw_field * np.asarray(amp_scales, dtype=float)[:, None], source_opl, wave_nm)
             * maslov_phasor
         )
-        return cls(uv, gradient, field, triangles, np.sqrt(cell_area / np.abs(area)), int(np.sign(k[0, 2])))
+        return cls(uv, gradient, field, triangles, np.sqrt(tri_la / np.abs(area)), int(np.sign(k[0, 2])))
 
-    def on_grid(self, x: np.ndarray, y: np.ndarray):
-        values = np.zeros((len(y), len(x), 3), dtype=np.complex128)
-        covered = np.zeros(values.shape[:2], dtype=bool)
-        for tri, scale in zip(self.triangles, self.jacobian):
-            uv = self.uv[tri]
-            low, high = uv.min(axis=0) - 1e-12, uv.max(axis=0) + 1e-12
-            ix = slice(np.searchsorted(x, low[0]), np.searchsorted(x, high[0], side='right'))
-            iy = slice(np.searchsorted(y, low[1]), np.searchsorted(y, high[1], side='right'))
-            if ix.start == ix.stop or iy.start == iy.stop:
-                continue
-            xx, yy = np.meshgrid(x[ix], y[iy])
-            coord = np.stack((xx, yy), axis=-1)
-            ab, ac = uv[1] - uv[0], uv[2] - uv[0]
-            area = _cross2(ab, ac)
-            wb = _cross2(coord - uv[0], ac) / area
-            wc = _cross2(ab, coord - uv[0]) / area
-            weights = np.stack((1.0 - wb - wc, wb, wc), axis=-1)
-            use = (weights.min(axis=-1) >= -1e-10) & ~covered[iy, ix]
-            if not use.any():
-                continue
-            delta = coord[use, None] - uv
-            phases = np.einsum('ntc,tc->nt', delta, self.gradient[tri])
-            values[iy, ix][use] = scale * (weights[use] * np.exp(1j * phases)) @ self.field[tri]
-            covered[iy, ix] |= use
-        return values, covered
+    @classmethod
+    def prepare(cls, hits: list[dict], launch_entries: list[dict], cell_area: float,
+                camera: Camera, wave_nm: float, upstream_maslov: int = 0):
+        triangles = _build_triangulation(launch_entries, all(e['grid_idx'] is not None for e in launch_entries))
+        return cls._prepare_3d_from_arrays(
+            hits,
+            [e['launch_eikonal'] for e in launch_entries],
+            [e['amp_scale'] for e in launch_entries],
+            triangles,
+            np.full(len(triangles), float(cell_area), dtype=float),
+            camera,
+            wave_nm,
+            upstream_maslov=upstream_maslov,
+        )
+
+    @classmethod
+    def from_resolved(cls, resolved_mesh, camera: Camera, wave_nm: float, upstream_maslov: int = 0):
+        return cls._prepare_3d_from_arrays(
+            resolved_mesh.hits,
+            resolved_mesh.launch_eikonal,
+            resolved_mesh.amp_scale,
+            resolved_mesh.triangles,
+            resolved_mesh.tri_launch_area,
+            camera,
+            wave_nm,
+            upstream_maslov=upstream_maslov,
+        )
+
+    def on_grid(self, x: np.ndarray, y: np.ndarray, *, return_gradient: bool = False):
+        return super().on_grid(x, y, return_gradient=return_gradient, check_overlap=False)
 
 
 def _estimate_3d_focus(p_exit: np.ndarray, k_exit: np.ndarray):
@@ -346,6 +326,8 @@ def _reconstruct_channel_diffractive(
     diag: dict,
     *,
     grid_res: int = 128,
+    sub_k: int = 1,
+    tri_launch_area: np.ndarray | None = None,
 ):
     """Extract smooth pre-caustic exit wavefront (unwinding wrapped OPL!) and propagate
     via Semi-Analytical Collins/Talanov or Real-Pupil Vectorial Debye/Planar ASR onto the 3D camera.
@@ -401,50 +383,60 @@ def _reconstruct_channel_diffractive(
     # Convert ray weights to electric-field amplitude density (power per mm^2 on P_exit)
     tri_xy = xy_exit[triangles]
     tri_area = np.abs(_cross2(tri_xy[:, 1] - tri_xy[:, 0], tri_xy[:, 2] - tri_xy[:, 0]))
-    # Vertex area measure: average incident launch-to-exit area ratio around each vertex
+    tri_la = (
+        np.asarray(tri_launch_area, dtype=float)
+        if tri_launch_area is not None
+        else np.full(len(triangles), float(cell_area), dtype=float)
+    )
+    # Vertex area measure: launch-area-weighted incident launch-to-exit area ratio around each vertex
     vert_ratio = np.zeros(len(hits), dtype=float)
-    vert_count = np.zeros(len(hits), dtype=int)
-    ratios = cell_area / np.maximum(tri_area, 1e-24)
+    vert_wsum = np.zeros(len(hits), dtype=float)
+    ratios = tri_la / np.maximum(tri_area, 1e-24)
     for t_idx, tri in enumerate(triangles):
+        la = float(tri_la[t_idx])
+        r_t = float(ratios[t_idx])
         for v_i in tri:
-            vert_ratio[v_i] += ratios[t_idx]
-            vert_count[v_i] += 1
-    vert_ratio = np.where(vert_count > 0, vert_ratio / np.maximum(vert_count, 1), 1.0)
-    # Since |raw_hit_field[i]|^2 = ray_power_i = density_launch * cell_area * T_i,
-    # amplitude density on P_exit is raw_amp / sqrt(cell_area) * sqrt(cell_area / area_exit) = raw_amp / sqrt(area_exit_cell)!
-    amp_density_scale = np.sqrt(vert_ratio / max(cell_area, 1e-30))
+            vert_ratio[v_i] += la * r_t
+            vert_wsum[v_i] += la
+    vert_ratio = np.where(vert_wsum > 0.0, vert_ratio / np.maximum(vert_wsum, 1e-30), 1.0)
+    amp_scales = np.asarray([e['amp_scale'] for e in launch_entries], dtype=float)
+    amp_density_scale = amp_scales * np.sqrt(vert_ratio)
     e_smooth_vert = e_interface * amp_density_scale[:, None]
 
-    # 2) Build uniform pupil grid on P_exit covering the active footprint + small guard band
-    pad_frac = 0.08
+    # 2) Build exact interior-aligned uniform pupil grid on P_exit (zero discrete binary-mask area bias on rectangular/strip pupils!)
     min_xy = xy_exit.min(axis=0)
     max_xy = xy_exit.max(axis=0)
     span_xy = np.maximum(max_xy - min_xy, 1e-3)
-    wx = float(span_xy[0] * (1.0 + 2.0 * pad_frac))
-    wy = float(span_xy[1] * (1.0 + 2.0 * pad_frac))
+    n_pad = 8
+    n_inner = max(grid_res - 2 * n_pad, 16)
+    dx_p = float(span_xy[0] / n_inner)
+    dy_p = float(span_xy[1] / n_inner)
+    wx = float(dx_p * grid_res)
+    wy = float(dy_p * grid_res)
     center_xy = 0.5 * (min_xy + max_xy)
     # Shift sf origin to center_xy so grid is centered cleanly
     p_exit_centered = p_exit_origin + center_xy[0] * u_exit + center_xy[1] * v_exit
     sf = make_frame(p_exit_centered, u=u_exit, v=v_exit, normal=k_mean)
     xy_centered = xy_exit - center_xy[None, :]
 
-    # Recompute exact intersection on symmetric centered exit plane (same plane, shifted origin -> opl_exit unchanged!)
-    dx_p = wx / max(grid_res - 1, 1)
-    dy_p = wy / max(grid_res - 1, 1)
     xg, yg = grid_axes(grid_res, grid_res, dx_p, dy_p, centering='symmetric')
     xxg, yyg = np.meshgrid(xg, yg)
     pts_q = np.column_stack((xxg.ravel(), yyg.ravel()))
 
-    # Interpolate inside exact Delaunay hull of pupil rays (captures hard aperture boundary -> edge diffraction!)
-    hull = Delaunay(xy_centered)
-    inside_mask = (hull.find_simplex(pts_q) >= 0).reshape(grid_res, grid_res)
+    # Exact occupancy from boundary-fitted route triangles (preserves hard zone edges, non-convex shapes, and cutouts!)
+    inside_mask = rasterize_triangle_mask(xy_centered, triangles, xg, yg)
+    hull = Delaunay(xy_centered) if len(xy_centered) >= 4 else None
 
     # Check if beam converges toward a 3D focus p_f
     p_focus, t_focus_mean, has_focus = _estimate_3d_focus(r_plane, k_ray)
     tf = make_frame(camera.origin, u=camera.frame[:, 0], v=camera.frame[:, 1], normal=camera.frame[:, 2])
-    u_centers = (np.arange(camera.nx, dtype=float) + 0.5) * camera.pitch[0] - 0.5 * camera.size[0]
-    v_centers = (np.arange(camera.ny, dtype=float) + 0.5) * camera.pitch[1] - 0.5 * camera.size[1]
-    du_cam, dv_cam = float(camera.pitch[0]), float(camera.pitch[1])
+    sk = max(1, int(sub_k))
+    out_nx = camera.nx * sk
+    out_ny = camera.ny * sk
+    out_du = float(camera.pitch[0]) / sk
+    out_dv = float(camera.pitch[1]) / sk
+    u_centers = (np.arange(out_nx, dtype=float) + 0.5) * out_du - 0.5 * camera.size[0]
+    v_centers = (np.arange(out_ny, dtype=float) + 0.5) * out_dv - 0.5 * camera.size[1]
 
     cos_cam_align = float(abs(sf['n'] @ tf['n']))
     cam_dist = float((tf['p'] - sf['p']) @ sf['n'])
@@ -470,19 +462,21 @@ def _reconstruct_channel_diffractive(
         xf, yf = grid_axes(req_res, req_res, dx_f, dy_f, centering='fft')
         xxf, yyf = np.meshgrid(xf, yf)
         q_pts = np.column_stack((xxf.ravel(), yyf.ravel()))
-        in_f = (hull.find_simplex(q_pts) >= 0)
+        in_f_2d = rasterize_triangle_mask(xy_centered, triangles, xf, yf)
+        in_f = in_f_2d.ravel()
 
-        interp_aberr = CloughTocher2DInterpolator(hull, aberr_mm, fill_value=0.0)
-        interp_k = LinearNDInterpolator(hull, k_ray, fill_value=0.0)
-        ab_g = interp_aberr(q_pts[in_f])
-        k_g = interp_k(q_pts[in_f])
+        if hull is not None:
+            interp_aberr = CloughTocher2DInterpolator(hull, aberr_mm, fill_value=0.0)
+            ab_g = interp_aberr(q_pts[in_f])
+        else:
+            ab_grid, _ = rasterize_triangle_values(xy_centered, aberr_mm, triangles, xf, yf)
+            ab_g = ab_grid.ravel()[in_f]
+        k_grid, _ = rasterize_triangle_values(xy_centered, k_ray, triangles, xf, yf)
+        k_g = k_grid.reshape(-1, 3)[in_f]
         k_g /= np.maximum(np.linalg.norm(k_g, axis=1, keepdims=True), 1e-15)
 
-        e_g = np.zeros((int(in_f.sum()), 3), dtype=np.complex128)
-        for c_i in range(3):
-            ic_re = LinearNDInterpolator(hull, e_smooth_vert[:, c_i].real, fill_value=0.0)
-            ic_im = LinearNDInterpolator(hull, e_smooth_vert[:, c_i].imag, fill_value=0.0)
-            e_g[:, c_i] = ic_re(q_pts[in_f]) + 1j * ic_im(q_pts[in_f])
+        e_grid_f, _ = rasterize_triangle_values(xy_centered, e_smooth_vert, triangles, xf, yf)
+        e_g = e_grid_f.reshape(-1, 3)[in_f]
 
         # Solid angle element dOmega_q = (dx_f * dy_f * |k . n_exit|) / R_q^2
         r_plane_g = sf['p'][None, :] + q_pts[in_f, 0:1] * sf['u'][None, :] + q_pts[in_f, 1:2] * sf['v'][None, :]
@@ -504,7 +498,7 @@ def _reconstruct_channel_diffractive(
         f_global = k_g / lam_m_mm
         fu = f_global @ tf['u']
         fv = f_global @ tf['v']
-        bins = max(256, min(max(camera.nx, camera.ny) * 3, 768))
+        bins = max(256, min(max(out_nx, out_ny) * 3, 768))
         Ex, Ey, Ez, Hx, Hy, Hz = _rearrange_and_project(
             fu, fv,
             [W_vec[:, 0], W_vec[:, 1], W_vec[:, 2], B_vec[:, 0], B_vec[:, 1], B_vec[:, 2]],
@@ -520,7 +514,7 @@ def _reconstruct_channel_diffractive(
             abs(float(k_mean @ tf['n'])),
         ))
         E_flux_norm = E_det * cos_eff[..., None]
-        valid_px = np.ones((camera.ny, camera.nx), dtype=bool)
+        valid_px = np.ones((out_ny, out_nx), dtype=bool)
         return E_flux_norm, valid_px, 'debye_vector_asr'
 
     # --- Reconstruct smooth full complex field on P_exit by stripping quadratic pilot OPL first! ---
@@ -538,9 +532,13 @@ def _reconstruct_channel_diffractive(
     opl_res_vert = opl_exit - opl_poly_vert
 
     in_flat = inside_mask.ravel()
-    interp_res = CloughTocher2DInterpolator(hull, opl_res_vert, fill_value=0.0)
-    opl_res_grid = np.zeros(grid_res * grid_res, dtype=float)
-    opl_res_grid[in_flat] = interp_res(pts_q[in_flat])
+    if hull is not None:
+        interp_res = CloughTocher2DInterpolator(hull, opl_res_vert, fill_value=0.0)
+        opl_res_grid = np.zeros(grid_res * grid_res, dtype=float)
+        opl_res_grid[in_flat] = interp_res(pts_q[in_flat])
+    else:
+        opl_res_2d, _ = rasterize_triangle_values(xy_centered, opl_res_vert, triangles, xg, yg)
+        opl_res_grid = opl_res_2d.ravel()
     opl_poly_grid = (
         beta[0]
         + beta[1] * pts_q[:, 0]
@@ -555,13 +553,8 @@ def _reconstruct_channel_diffractive(
     phase_grid = TAU * (((total_opl_grid - opl_piston) / lam_0_mm) + piston_cycles)
     phasor_exit = np.where(inside_mask, np.exp(1j * phase_grid), 0.0)
 
-    E_exit_global = np.zeros((grid_res, grid_res, 3), dtype=np.complex128)
-    for c_i in range(3):
-        ic_re = LinearNDInterpolator(hull, e_smooth_vert[:, c_i].real, fill_value=0.0)
-        ic_im = LinearNDInterpolator(hull, e_smooth_vert[:, c_i].imag, fill_value=0.0)
-        vals = np.zeros(grid_res * grid_res, dtype=np.complex128)
-        vals[in_flat] = ic_re(pts_q[in_flat]) + 1j * ic_im(pts_q[in_flat])
-        E_exit_global[:, :, c_i] = vals.reshape(grid_res, grid_res) * phasor_exit
+    e_smooth_grid, _ = rasterize_triangle_values(xy_centered, e_smooth_vert, triangles, xg, yg)
+    E_exit_global = e_smooth_grid * phasor_exit[:, :, None]
 
     # --- Branch B: Parallel / coaxial curved caustic channel -> fast Semi-Analytical (Collins/Talanov) through-caustic! ---
     lateral_shift = tf['R'][:, :2].T @ (tf['p'] - (sf['p'] + cam_dist * sf['n']))
@@ -584,41 +577,44 @@ def _reconstruct_channel_diffractive(
         xxc, yyc = np.meshgrid(xc_ax, yc_ax)
         pts_c = np.column_stack((xxc.ravel(), yyc.ravel()))
 
-        hull_c = Delaunay(xy_cam)
-        in_c = (hull_c.find_simplex(pts_c) >= 0)
+        in_c_2d = rasterize_triangle_mask(xy_cam, triangles, xc_ax, yc_ax)
+        in_c = in_c_2d.ravel()
         X_c = np.column_stack((np.ones(len(xy_cam)), xy_cam[:, 0], xy_cam[:, 1], 0.5 * xy_cam[:, 0] ** 2, 0.5 * xy_cam[:, 1] ** 2))
         b_c, *_ = np.linalg.lstsq(X_c, opl_cam, rcond=None)
-        ir_c = CloughTocher2DInterpolator(hull_c, opl_cam - (X_c @ b_c), fill_value=0.0)
-        res_c = np.zeros(grid_res * grid_res, dtype=float)
-        res_c[in_c] = ir_c(pts_c[in_c])
+        opl_cam_res = opl_cam - (X_c @ b_c)
+        if len(xy_cam) >= 4:
+            hull_c = Delaunay(xy_cam)
+            ir_c = CloughTocher2DInterpolator(hull_c, opl_cam_res, fill_value=0.0)
+            res_c = np.zeros(grid_res * grid_res, dtype=float)
+            res_c[in_c] = ir_c(pts_c[in_c])
+        else:
+            res_c_2d, _ = rasterize_triangle_values(xy_cam, opl_cam_res, triangles, xc_ax, yc_ax)
+            res_c = res_c_2d.ravel()
         ph_env = TAU * ((res_c / lam_0_mm) + ((b_c[0] / lam_0_mm) % 1.0)).reshape(grid_res, grid_res)
-        phasor_env = np.where(in_c.reshape(grid_res, grid_res), np.exp(1j * ph_env), 0.0)
+        phasor_env = np.where(in_c_2d, np.exp(1j * ph_env), 0.0)
 
-        E_out = np.zeros((camera.ny, camera.nx, 3), dtype=np.complex128)
+        e_cam_grid, _ = rasterize_triangle_values(xy_cam, e_smooth_vert, triangles, xc_ax, yc_ax)
+        E_out = np.zeros((out_ny, out_nx, 3), dtype=np.complex128)
         for c_i in range(3):
-            ic_re = LinearNDInterpolator(hull_c, e_smooth_vert[:, c_i].real, fill_value=0.0)
-            ic_im = LinearNDInterpolator(hull_c, e_smooth_vert[:, c_i].imag, fill_value=0.0)
-            vc = np.zeros(grid_res * grid_res, dtype=np.complex128)
-            vc[in_c] = ic_re(pts_c[in_c]) + 1j * ic_im(pts_c[in_c])
-            U_env_comp = vc.reshape(grid_res, grid_res) * phasor_env
+            U_env_comp = e_cam_grid[:, :, c_i] * phasor_env
             sa = propagate_semi_analytical(
                 U_env_comp, dx_c, dy_c, cam_dist_exact, wave_nm, index=n_out,
-                out_nx=camera.nx, out_ny=camera.ny, out_dx_mm=du_cam, out_dy_mm=dv_cam,
+                out_nx=out_nx, out_ny=out_ny, out_dx_mm=out_du, out_dy_mm=out_dv,
                 pilot_tx=float(b_c[1] / n_out), pilot_ty=float(b_c[2] / n_out),
                 pilot_cx=float(b_c[3] / n_out), pilot_cy=float(b_c[4] / n_out),
                 pilot_already_stripped=True,
                 centering='symmetric',
             )
             E_out[:, :, c_i] = sa['field']
-        return E_out, np.ones((camera.ny, camera.nx), dtype=bool), 'semi_analytical_focus'
+        return E_out, np.ones((out_ny, out_nx), dtype=bool), 'semi_analytical_focus'
 
     # --- Branch C: General 3D oblique / off-axis / Fresnel aperture diffraction -> Full Vectorial ASR! ---
     E_local_s = E_exit_global @ sf['R']
     vasr = propagate_vector_asr(
         E_local_s[:, :, 0], E_local_s[:, :, 1], dx_p, dy_p, wave_nm,
         index=n_out, source_frame=sf, target_frame=tf,
-        out_nx=camera.nx, out_ny=camera.ny, out_dx_mm=du_cam, out_dy_mm=dv_cam,
-        bins_u=max(256, min(camera.nx * 3, 768)), bins_v=max(256, min(camera.ny * 3, 768)),
+        out_nx=out_nx, out_ny=out_ny, out_dx_mm=out_du, out_dy_mm=out_dv,
+        bins_u=max(256, min(out_nx * 3, 768)), bins_v=max(256, min(out_ny * 3, 768)),
         centering='symmetric',
     )
     E_det = vasr['E_global']
@@ -628,7 +624,7 @@ def _reconstruct_channel_diffractive(
         flux_density / np.maximum(vasr['intensity'], 1e-30),
         abs(float(k_mean @ tf['n'])),
     ))
-    return E_det * cos_eff[..., None], np.ones((camera.ny, camera.nx), dtype=bool), 'vector_asr'
+    return E_det * cos_eff[..., None], np.ones((out_ny, out_nx), dtype=bool), 'vector_asr'
 
 
 def reconstruct_field_trace(
@@ -638,21 +634,24 @@ def reconstruct_field_trace(
     *,
     mode: str = 'field_trace',
     archive_out: dict | None = None,
+    jones_uv=None,
+    reference_source=None,
 ) -> list[dict]:
     """Unified multi-channel field-tracing solver (`mode` in `'field_trace'` or `'auto'`)."""
     if any(trace['counts'].get(k) for k in ('source_truncated', 'source_rejected', 'path_limit_rejected')):
         raise ValueError('Field-traced ray tubes were truncated by max_paths; increase tracing.max_paths')
     source = model['illumination']
-    samples, cell_area, is_grid = _flexible_launch_samples(source)
+    is_grid = source['kind']=='finite' and source.get('sampling','grid')=='grid' and min(source['samples_x'],source['samples_y'])>=3
+    if is_grid:
+        grid_metas, cell_area = build_launch_grid_metas(source, reference_source)
+        samples = {p['source_id']: p for m in grid_metas.values() for p in m['grid_points'].values()}
+    else:
+        samples, cell_area = _nongrid_launch_samples(source)
+        grid_metas = None
+    compiled_cache = []
     elements = {e['id']: e for e in model['elements']}
-    groups = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
-    for hit in trace['hits']:
-        if detector_id is not None and hit['detector_id'] != detector_id:
-            continue
-        if hit.get('field') is None:
-            raise ValueError('Missing complex response in coherent path: ' + str(hit.get('field_unavailable_reason')))
-        route = tuple((e['surface_id'], e['interaction']) for e in hit['_spatial_history'])
-        groups[(hit['detector_id'], hit['wavelength_nm'])][hit['field_id']][route].append(hit)
+    mesh_trace = discover_launch_features(model, mode_groups(trace, grid_metas), grid_metas, jones_uv, compiled_cache)
+    groups = _group_coherent_hits(mesh_trace, detector_id, context='coherent path')
 
     rows = []
     det_archives = {}
@@ -665,6 +664,8 @@ def reconstruct_field_trace(
 
         image = np.zeros(shape, dtype=float)
         baseline = np.zeros(shape, dtype=float)
+        stokes_tot = np.zeros((*shape, 4), dtype=np.float64)
+        lon_tot = np.zeros(shape, dtype=np.float64)
         valid = np.zeros(shape, dtype=bool)
         overlap_int = np.zeros(shape, dtype=bool)
         summaries = []
@@ -675,23 +676,64 @@ def reconstruct_field_trace(
             det_entry = det_archives.setdefault(det_id, dict(camera=camera, u_mm=u_centers, v_mm=v_centers, waves=[]))
             wave_routes = {}
             wave_quad_routes = {}
-            quad_w_arr = np.asarray([float(wx * wy / 4.0) for _, wy in zip(GAUSS_NODES, GAUSS_WEIGHTS) for _, wx in zip(GAUSS_NODES, GAUSS_WEIGHTS)], dtype=np.float64)
+            wave_edge_quad_routes = {}
+            quad_w_arr = None
+            edge_quad_w_arr = None
 
+        mode_base_weights = None
+        resolved_by_field = (
+            resolve_route_meshes_batch(
+                model, det_id, float(wave_nm), fields, grid_metas,
+                jones_uv=jones_uv,
+                compiled_cache=compiled_cache,
+                strict_base_coverage=False,
+            )
+            if (is_grid and grid_metas is not None)
+            else None
+        )
         for field_id, routes in fields.items():
             route_keys = list(routes.keys())
             max_routes = max(max_routes, len(route_keys))
             total_field_rays = sum(1 for s in samples.values()) // max(len(model['illumination'].get('fields', [1])) * len(model['illumination'].get('wavelengths_nm', [1])), 1)
 
-            # Evaluate each channel via its optimal physical operator
-            channel_grids = []
-            for rk in route_keys:
-                r_hits = routes[rk]
-                launch_list = [samples[h['source_id']] for h in r_hits]
-                if len(r_hits) < 4:
-                    continue
-                triangles = _build_triangulation(launch_list, is_grid)
-                diag = diagnose_channel(r_hits, launch_list, triangles, camera, wave_nm, max(total_field_rays, len(r_hits)))
+            resolved_map = None
+            if resolved_by_field is not None and field_id in resolved_by_field:
+                total_field_rays = len(grid_metas[(field_id, float(wave_nm))]['grid_points'])
+                resolved_map = resolved_by_field[field_id]
 
+            # Classify each route first so all diffractive/hybrid channels share one optimal sub-pixel integration factor
+            route_plans = []
+            for rk in route_keys:
+                rm = resolved_map.get(rk) if resolved_map is not None else None
+                if isinstance(rm, Exception) and grid_metas[(field_id, float(wave_nm))].get('refined'):
+                    raise rm
+                if rm is not None and not isinstance(rm, Exception):
+                    r_hits = rm.hits
+                    launch_list = [
+                        dict(
+                            grid_idx=None,
+                            coord2d=rm.launch_coord2d[i],
+                            p=rm.launch_p[i],
+                            launch_eikonal=float(rm.launch_eikonal[i]),
+                            amp_scale=float(rm.amp_scale[i]),
+                        )
+                        for i in range(len(r_hits))
+                    ]
+                    triangles = rm.triangles
+                    tri_launch_area = rm.tri_launch_area
+                    base_cnt = rm.base_hit_count
+                else:
+                    r_hits = routes[rk]
+                    launch_list = [samples[h['source_id']] for h in r_hits]
+                    if len(r_hits) < 4:
+                        continue
+                    triangles = _build_triangulation(launch_list, is_grid)
+                    tri_launch_area = np.full(len(triangles), float(cell_area), dtype=float)
+                    base_cnt = len(r_hits)
+                diag = diagnose_channel(
+                    r_hits, launch_list, triangles, camera, wave_nm,
+                    max(total_field_rays, base_cnt), base_hit_count=base_cnt,
+                )
                 need_diffraction = (
                     diag['final_caustic']
                     or diag['detector_folded']
@@ -699,107 +741,149 @@ def reconstruct_field_trace(
                     or (mode == 'field_trace' and diag['drift_mm'] > 0.5 and (diag['fresnel_number'] < 35.0 or diag['aperture_clipped']))
                     or (diag['fresnel_number'] < 8.0 and diag['drift_mm'] > 0.5)
                 )
-
+                branch = None
                 if not need_diffraction:
                     try:
-                        branch = GeometricTube3D.prepare(
-                            r_hits, launch_list, cell_area, camera, wave_nm, upstream_maslov=diag['upstream_maslov']
-                        )
-                        # Sample with 3x3 Gauss quadrature for sub-pixel fringe precision if geometric, or center grid
-                        # Wait: to coherently add geometric_tube_3d with diffractive channels on pixel centers, evaluate on 3x3 subpixels!
-                        channel_grids.append(('geometric_tube_3d', rk, branch, None, None, diag))
-                        continue
+                        if rm is not None and not isinstance(rm, Exception):
+                            branch = GeometricTube3D.from_resolved(rm, camera, wave_nm, upstream_maslov=diag['upstream_maslov'])
+                        else:
+                            branch = GeometricTube3D.prepare(
+                                r_hits, launch_list, cell_area, camera, wave_nm, upstream_maslov=diag['upstream_maslov']
+                            )
                     except ValueError:
-                        pass  # Fallback seamlessly to diffractive propagator!
+                        branch = None
+                route_plans.append((rk, r_hits, launch_list, triangles, tri_launch_area, diag, branch))
 
-                E_grid, v_mask, op_name = _reconstruct_channel_diffractive(
-                    r_hits, launch_list, triangles, cell_area, camera, wave_nm, diag
-                )
-                channel_grids.append((op_name, rk, None, E_grid, v_mask, diag))
-
-            if not channel_grids:
+            if not route_plans:
                 continue
 
-            # Combine all channels of this coherent mode (field_id, wave_nm):
-            # If all channels are geometric_tube_3d, use exact 3x3 Gauss pixel quadrature; otherwise evaluate at pixel centers
-            all_geom = all(item[0] == 'geometric_tube_3d' for item in channel_grids)
-            one = np.zeros(shape, dtype=float)
-            sep = np.zeros(shape, dtype=float)
-            f_mask = np.zeros(shape, dtype=bool)
-            b_masks = []
+            all_geom = all(item[6] is not None for item in route_plans)
+            scale_amp = math.sqrt(pixel_area)
 
             if all_geom:
-                b_all_list = [np.ones(shape, dtype=bool) for _ in channel_grids]
-                b_any_list = [np.zeros(shape, dtype=bool) for _ in channel_grids]
-                store_q = bool(archive_out is not None and (len(channel_grids) * camera.nx * camera.ny <= 262144))
-                q_buf = [np.zeros((9, *shape, 3), dtype=np.complex128) for _ in channel_grids] if store_q else None
-                scale_amp = math.sqrt(pixel_area)
-                q_idx = 0
-                for ny_node, wy in zip(GAUSS_NODES, GAUSS_WEIGHTS):
-                    yg = (np.arange(camera.ny) + 0.5 + 0.5 * ny_node) * camera.pitch[1] - 0.5 * camera.size[1]
-                    for nx_node, wx in zip(GAUSS_NODES, GAUSS_WEIGHTS):
-                        xg = (np.arange(camera.nx) + 0.5 + 0.5 * nx_node) * camera.pitch[0] - 0.5 * camera.size[0]
-                        w_q = pixel_area * wx * wy / 4.0
-                        E_sum = np.zeros((*shape, 3), dtype=np.complex128)
-                        for ci, (_, _, br, _, _, _) in enumerate(channel_grids):
-                            loc, vld = br.on_grid(xg, yg)
-                            if store_q:
-                                q_buf[ci][q_idx] = loc * scale_amp
-                            E_sum += loc
-                            sep += w_q * field_power(loc)
-                            f_mask |= vld
-                            b_any_list[ci] |= vld
-                            b_all_list[ci] &= vld
-                        one += w_q * field_power(E_sum)
-                        q_idx += 1
-                ov_mask = (sum(m.astype(int) for m in b_all_list) >= 2) & ~np.logical_or.reduce([a & ~b for a, b in zip(b_any_list, b_all_list)])
-                for ci, (op_name, rk, br, _, _, diag) in enumerate(channel_grids):
+                geom_branches = [item[6] for item in route_plans]
+                qres = _camera_power(
+                    geom_branches, camera,
+                    capture_quad=(archive_out is not None),
+                    capture_edge=True, check_nyquist=False, require_nonempty=False,
+                )
+                one = qres['summed']
+                sep = qres['separate']
+                one_stokes = qres['stokes']
+                one_lon = qres['lon_power']
+                f_mask = qres['mask']
+                ov_mask = qres['overlap_interior']
+                q_buf = qres['quad_fields']
+                edge_quad = qres['edge_quad']
+                if archive_out is not None:
+                    quad_w_arr = qres['quad_weights']
+                    if edge_quad is not None:
+                        edge_quad_w_arr = edge_quad[2]
+                for ci, (rk, _rh, _ll, _tr, _tla, diag, br) in enumerate(route_plans):
                     e_center, v_center = br.on_grid(u_centers, v_centers)
-                    ch_pwr = float(np.sum(field_power(e_center)) * pixel_area)
+                    if q_buf is not None:
+                        ch_pwr = float(np.tensordot(field_power(q_buf[ci]), qres['quad_weights'], axes=([0], [0])).sum())
+                    else:
+                        ch_pwr = float(np.sum(field_power(e_center)) * pixel_area)
                     rlabel = _route_label(rk)
                     channel_reports.append(dict(
-                        field_id=field_id, route=rlabel, operator=op_name,
+                        field_id=field_id, route=rlabel, operator='geometric_tube_3d',
                         power=ch_pwr, fresnel_number=diag['fresnel_number'],
                         max_incidence_deg=diag['max_incidence_deg'], upstream_maslov=diag['upstream_maslov'],
                     ))
                     if archive_out is not None:
                         wave_routes[(field_id, rlabel)] = (e_center * scale_amp, v_center)
-                        if store_q:
+                        if q_buf is not None:
                             wave_quad_routes[(field_id, rlabel)] = q_buf[ci]
+                        if edge_quad is not None:
+                            wave_edge_quad_routes[(field_id, rlabel)] = (edge_quad[0], edge_quad[1][ci])
             else:
-                E_sum = np.zeros((*shape, 3), dtype=np.complex128)
-                for op_name, rk, br, E_grid, v_mask, diag in channel_grids:
+                # Choose sub-pixel oversampling factor sub_k so coarse detector pixels integrate Fresnel ripples accurately
+                max_pitch = float(max(camera.pitch[0], camera.pitch[1]))
+                fres_scales = [
+                    math.sqrt(max((wave_nm * 1e-6) * float(item[5]['drift_mm']) / max(float(item[5]['n_out']), 1.0), 1e-12))
+                    for item in route_plans if item[6] is None and float(item[5]['drift_mm']) > 0.0
+                ]
+                sub_k = 1
+                if fres_scales:
+                    target_pitch = 0.14 * min(fres_scales)
+                    max_n_dim = max(camera.nx, camera.ny)
+                    for cand_k in (1, 2, 3, 5):
+                        if (cand_k * max_n_dim) > 320 and cand_k > 1:
+                            break
+                        if (len(route_plans) * (cand_k * cand_k) * camera.nx * camera.ny) > 655360 and cand_k > 1:
+                            break
+                        sub_k = cand_k
+                        if (max_pitch / cand_k) <= target_pitch:
+                            break
+                n_sub_q = sub_k * sub_k
+                sub_qw = np.full(n_sub_q, 1.0 / n_sub_q, dtype=np.float64)
+                u_sub = (np.arange(camera.nx * sub_k, dtype=float) + 0.5) * (camera.pitch[0] / sub_k) - 0.5 * camera.size[0]
+                v_sub = (np.arange(camera.ny * sub_k, dtype=float) + 0.5) * (camera.pitch[1] / sub_k) - 0.5 * camera.size[1]
+
+                sep = np.zeros(shape, dtype=float)
+                f_mask = np.zeros(shape, dtype=bool)
+                b_masks = []
+                E_sum_q = np.zeros((n_sub_q, *shape, 3), dtype=np.complex128)
+                for rk, r_hits, launch_list, triangles, tri_launch_area, diag, br in route_plans:
                     if br is not None:
-                        E_c, v_c = br.on_grid(u_centers, v_centers)
+                        E_fine, v_fine = br.on_grid(u_sub, v_sub)
+                        op_name = 'geometric_tube_3d'
                     else:
-                        E_c, v_c = E_grid, v_mask
-                    E_sum += E_c
-                    ch_p_map = pixel_area * field_power(E_c)
+                        E_fine, v_fine, op_name = _reconstruct_channel_diffractive(
+                            r_hits, launch_list, triangles, cell_area, camera, wave_nm, diag,
+                            sub_k=sub_k, tri_launch_area=tri_launch_area,
+                        )
+                    # Reshape (ny*sub_k, nx*sub_k, 3) -> (Q, ny, nx, 3)
+                    E_q = E_fine.reshape(camera.ny, sub_k, camera.nx, sub_k, 3).transpose(1, 3, 0, 2, 4).reshape(n_sub_q, camera.ny, camera.nx, 3)
+                    v_c = v_fine.reshape(camera.ny, sub_k, camera.nx, sub_k).any(axis=(1, 3))
+                    E_sum_q += E_q
+                    ch_p_map = (pixel_area / n_sub_q) * np.sum(field_power(E_q), axis=0)
                     sep += ch_p_map
                     f_mask |= v_c
                     b_masks.append(v_c)
+                    rlabel = _route_label(rk)
                     channel_reports.append(dict(
-                        field_id=field_id, route=_route_label(rk), operator=op_name,
+                        field_id=field_id, route=rlabel, operator=op_name,
                         power=float(np.sum(ch_p_map)), fresnel_number=diag['fresnel_number'],
                         max_incidence_deg=diag['max_incidence_deg'], upstream_maslov=diag['upstream_maslov'],
                         caustic_switched=bool(diag['final_caustic'] or diag['detector_folded']),
+                        subpixel_oversample=sub_k,
                     ))
                     if archive_out is not None:
-                        wave_routes[(field_id, _route_label(rk))] = (E_c * math.sqrt(pixel_area), v_c)
-                one = pixel_area * field_power(E_sum)
+                        E_rep = E_q[n_sub_q // 2] if (sub_k % 2 == 1) else E_q.mean(axis=0)
+                        wave_routes[(field_id, rlabel)] = (E_rep * scale_amp, v_c)
+                        if sub_k > 1:
+                            wave_quad_routes[(field_id, rlabel)] = E_q * scale_amp
+                            quad_w_arr = sub_qw
+                one = (pixel_area / n_sub_q) * np.sum(field_power(E_sum_q), axis=0)
+                one_stokes = np.zeros((*shape, 4), dtype=np.float64)
+                one_lon = np.zeros(shape, dtype=np.float64)
+                for qi in range(n_sub_q):
+                    st_q, lon_q = stokes_and_longitudinal_from_field(E_sum_q[qi], detector_frame=camera.frame)
+                    one_stokes += (pixel_area / n_sub_q) * st_q
+                    one_lon += (pixel_area / n_sub_q) * lon_q
                 ov_mask = (sum(m.astype(int) for m in b_masks) >= 2) if len(b_masks) >= 2 else f_mask
 
+            if archive_out is not None and source.get('extended') is not None:
+                current_weights = np.asarray(quad_w_arr)
+                if mode_base_weights is not None and not np.array_equal(mode_base_weights,current_weights):
+                    raise ValueError('Angular modes used different pixel quadratures; export individual modes separately.')
+                mode_base_weights = current_weights.copy()
             if not f_mask.any():
                 f_mask[:] = True
             image += one
             baseline += sep
+            stokes_tot += one_stokes
+            lon_tot += one_lon
             valid |= f_mask
             overlap_int |= ov_mask
             summaries.append(dict(
                 field_id=field_id,
                 samples=sum(map(len, routes.values())),
-                routes=len(channel_grids),
-                **_stats(one, sep, f_mask, ov_mask, len(channel_grids) >= 2),
+                routes=len(route_plans),
+                **_stats(one, sep, f_mask, ov_mask, len(route_plans) >= 2),
+                polarization=summarize_stokes(one_stokes, f_mask, interior_mask=ov_mask, longitudinal_power=one_lon),
             ))
 
         if archive_out is not None:
@@ -807,15 +891,19 @@ def reconstruct_field_trace(
                 wavelength_nm=float(wave_nm),
                 pixel_power=image,
                 incoherent_power=baseline,
+                stokes=stokes_tot,
                 valid_pixels=valid,
                 interior_pixels=overlap_int,
                 field_ids=list(fields.keys()),
                 wave_routes=wave_routes,
                 wave_quad_routes=wave_quad_routes if len(wave_quad_routes) == len(wave_routes) and wave_quad_routes else None,
+                wave_edge_quad_routes=wave_edge_quad_routes if wave_edge_quad_routes else None,
                 quad_weights=quad_w_arr,
+                edge_quad_weights=edge_quad_w_arr,
             ))
 
         st = _stats(image, baseline, valid, overlap_int, max_routes >= 2)
+        pol_summary = summarize_stokes(stokes_tot, valid, interior_mask=overlap_int, longitudinal_power=lon_tot)
         audit = coherent_truncation_audit(trace.get('budget'), st['coherent_total_power'], st['incoherent_total_power'])
         rows.append(dict(
             detector_id=det_id,
@@ -830,12 +918,14 @@ def reconstruct_field_trace(
             pixel_power=image.tolist(),
             valid_pixels=valid.tolist(),
             **st,
+            polarization=pol_summary,
             truncation_audit=audit,
             visibility_scope='Michelson contrast of multi-channel overlap pixels',
-            coherence_scope='Unified field tracing: per-route vector [Ex,Ey,Ez] summed coherently per mode; independent modes summed in power',
-            pixel_measure='Radiative normal flux power per pixel (automatic operator switching across caustics, oblique planes, and aperture edges)',
+            coherence_scope='Unified field tracing: per-route vector [Ex,Ey,Ez] (including birefringent o/e) summed coherently per mode; independent modes summed in power and Stokes',
+            pixel_measure='Radiative normal flux power and detector-local Stokes per pixel (automatic operator switching across caustics, oblique planes, and aperture edges)',
         ))
 
+    physical_mode_labels(rows, det_archives, grid_metas)
     if archive_out is not None:
         archive_out.update(det_archives)
     return rows

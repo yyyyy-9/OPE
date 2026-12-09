@@ -337,6 +337,9 @@ def _probe_field_rays(model: dict, field_obj: dict[str, Any], *, samples_xy: int
 
     probe = copy.deepcopy(project_model(model))
     lam0 = float((probe['illumination'].get('wavelengths_nm') or [probe['illumination'].get('lambda_nm', 550.0)])[0])
+    # Layout probes follow the nominal field axis, independent of source quadrature.
+    if probe['illumination'].pop('extended', None) is not None:
+        probe['illumination'].update(divergence_x_mrad=0., divergence_y_mrad=0.)
     probe['illumination'].update(
         sampling='grid',
         samples_x=int(samples_xy),

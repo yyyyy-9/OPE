@@ -69,10 +69,17 @@ def analyze_interferometry_tool(
     remove_mean_tilt: bool = False,
     samples_x: int | None = None,
     coherence: str = 'coherent',
+    superposition_mode: str = 'auto',
+    aperture_mode: str = 'intersection',
+    analyzer_angles_deg: list[float] | None = None,
+    jones_uv: list[list[float]] | None = None,
     include_routes: list[str | int] | None = None,
     exclude_routes: list[str | int] | None = None,
     route_weights: dict[str, float] | None = None,
     route_phases_rad: dict[str, float] | None = None,
+    wavelength_index: int = 0,
+    field_index: int = 0,
+    max_routes: int = 16,
     wavelength_sweep_nm: list[float] | None = None,
     zero_pad_factor: int = 8,
     top_peaks: int = 5,
@@ -85,15 +92,18 @@ def analyze_interferometry_tool(
     """Unified high-level post-processing interferometry entry point for CLI and MCP agents.
 
     Keeps post-processing strictly decoupled from the ray-tracing engine while exposing:
-      - `sequential_superposition`: coherent superposition of multi-config `.zmx` or sequential trace results on a shared (u, v) plane
-      - `export_npz`: export exact 3x3 Gauss-Legendre complex-field `.npz` archive from a trace JSON or model/.zmx
+      - `sequential_superposition`: coherent superposition of multi-config `.zmx` or sequential trace results on a shared (u, v) plane (defaults to `superposition_mode='auto'` so traced complex fields automatically retain grating/polarization phase)
+      - `export_npz`: export exact sub-pixel quadrature complex-field `.npz` archive from a trace JSON or model/.zmx
       - `remix_routes`: zero-retrace route filtering and coating amplitude/phase remix on an `.npz` archive
+      - `route_overlap`: multi-arm complex overlap Gram matrix Gamma_ij, spatial/polarization/phase mismatch breakdown, and multi-angle virtual analyzer readouts on an `.npz` archive (exact same quadrature measure as live & remix!)
+      - `route_evolution`: step-by-step surface position, deflection, OPL, weight, phase, and local transverse Stokes evolution along detected routes
       - `ftpsi_spectrum`: Fourier-Transform Phase-Shifting Interferometry (FTPSI) cavity OPL spectrum from `.npz`, JSON stack, or multi-config `.zmx` sweep
     """
     from .api import execute
     from .api_cli import write as atomic_write
     from .interferometry import (
         analyze_interferogram,
+        analyze_route_overlap,
         combine_sequential_wavefronts,
         export_interference_npz,
         ftpsi_cavity_spectrum,
@@ -101,9 +111,10 @@ def analyze_interferometry_tool(
         select_routes_and_remix,
         summarize_archive,
     )
+    from .postprocess import inspect_route_evolution
 
     m_key = str(mode).strip().lower()
-    valid_modes = ('sequential_superposition', 'export_npz', 'remix_routes', 'ftpsi_spectrum')
+    valid_modes = ('sequential_superposition', 'export_npz', 'remix_routes', 'route_overlap', 'route_evolution', 'ftpsi_spectrum')
     if m_key not in valid_modes:
         raise ValueError(f'Unsupported interferometry mode {mode!r}; choose from {valid_modes}')
 
@@ -123,7 +134,10 @@ def analyze_interferometry_tool(
                     if samples_x is not None and mod.get('illumination', {}).get('sampling') != 'hexapolar':
                         mod['illumination']['samples_x'] = int(samples_x)
                         mod['illumination']['samples_y'] = int(samples_x)
-                    docs.append(execute('trace', mod, {'detail': 'hits'}))
+                    tr_opts = {'detail': 'hits'}
+                    if jones_uv is not None:
+                        tr_opts['jones_uv'] = jones_uv
+                    docs.append(execute('trace', mod, tr_opts))
                 else:
                     raw = json.loads(p.read_text(encoding='utf-8-sig'))
                     if isinstance(raw, dict) and raw.get('hits') and not raw.get('elements'):
@@ -133,7 +147,10 @@ def analyze_interferometry_tool(
                             raw = copy.deepcopy(raw)
                             raw['illumination']['samples_x'] = int(samples_x)
                             raw['illumination']['samples_y'] = int(samples_x)
-                        docs.append(execute('trace', raw, {'detail': 'hits'}))
+                        tr_opts = {'detail': 'hits'}
+                        if jones_uv is not None:
+                            tr_opts['jones_uv'] = jones_uv
+                        docs.append(execute('trace', raw, tr_opts))
                 source_labels.append(p.name)
             return docs, source_labels
         if input_path is None:
@@ -168,16 +185,23 @@ def analyze_interferometry_tool(
             u_bounds_mm=tuple(u_bounds_mm) if u_bounds_mm is not None else None,
             v_bounds_mm=tuple(v_bounds_mm) if v_bounds_mm is not None else None,
             remove_mean_tilt=bool(remove_mean_tilt),
+            mode=superposition_mode,
+            aperture_mode=aperture_mode,
+            analyzer_angles_deg=analyzer_angles_deg,
         )
         modes_compact = []
         for pm in sup.get('per_mode', []):
-            entry = {k: v for k, v in pm.items() if k not in ('intensity', 'valid_mask')}
+            entry = {k: v for k, v in pm.items() if k not in ('intensity', 'valid_mask', 'common_mask', 'field_vector', 'stokes')}
             if isinstance(entry.get('interferogram'), dict):
                 entry['interferogram'] = {k: v for k, v in entry['interferogram'].items() if k != 'wrapped_phase_rad'}
             modes_compact.append(entry)
         summary = dict(
             schema='ope-interferometry-sequential-superposition-v1',
             mode=m_key,
+            superposition_mode=sup.get('mode', 'opl'),
+            phase_source=sup.get('phase_source', 'opl_only'),
+            aperture_mode=sup.get('aperture_mode', 'intersection'),
+            warnings=sup.get('warnings', []),
             sources=labels,
             configs_count=sup['configs_count'],
             amplitudes=sup['amplitudes'],
@@ -309,6 +333,58 @@ def analyze_interferometry_tool(
                 title=f"Remixed Interferogram ({len(remixed['selected_routes'])}/{remixed['total_routes']} routes, {float(waves[0]):g} nm)",
                 force=force,
             )
+        if out_path is not None:
+            summary['written'] = atomic_write(str(out_path), json.dumps(summary, ensure_ascii=True, indent=2, allow_nan=False) + '\n', force)
+        return summary
+
+    if m_key == 'route_overlap':
+        if input_path is None:
+            raise ValueError('route_overlap requires input_path (.npz complex-field archive)')
+        if Path(input_path).suffix.lower() != '.npz':
+            raise ValueError(
+                f"route_overlap expects a complex-field .npz archive produced by mode='export_npz' (got {Path(input_path).name!r})."
+            )
+        arch = load_interference_npz(input_path)
+        fi_arg = (
+            'all'
+            if (field_index is None or (isinstance(field_index, str) and field_index.strip().lower() == 'all'))
+            else int(field_index)
+        )
+        ov = analyze_route_overlap(
+            arch,
+            include_routes=include_routes,
+            exclude_routes=exclude_routes,
+            wavelength_index=int(wavelength_index),
+            field_index=fi_arg,
+            analyzer_angles_deg=analyzer_angles_deg,
+        )
+        summary = dict(
+            schema='ope-interferometry-route-overlap-v1',
+            mode=m_key,
+            detector_id=arch['metadata'].get('detector_id'),
+            **ov,
+        )
+        if out_path is not None:
+            summary['written'] = atomic_write(str(out_path), json.dumps(summary, ensure_ascii=True, indent=2, allow_nan=False) + '\n', force)
+        return summary
+
+    if m_key == 'route_evolution':
+        if input_path is None:
+            raise ValueError('route_evolution requires input_path (trace result .json, model .ope.json, or .zmx)')
+        p_ev = Path(input_path)
+        if p_ev.suffix.lower() == '.zmx':
+            mod = load_model_or_zmx(p_ev, agf_dir=agf_dir, engine=engine)
+            tr_opts = {'detail': 'display', 'jones_uv': jones_uv if jones_uv is not None else [[1.0, 0.0], [0.0, 0.0]]}
+            doc_ev = execute('trace', mod, tr_opts)
+        else:
+            raw_ev = json.loads(p_ev.read_text(encoding='utf-8-sig'))
+            if isinstance(raw_ev, dict) and raw_ev.get('schema') == 'ope-optical-trace-v1':
+                doc_ev = raw_ev
+            else:
+                tr_opts = {'detail': 'display', 'jones_uv': jones_uv if jones_uv is not None else [[1.0, 0.0], [0.0, 0.0]]}
+                doc_ev = execute('trace', raw_ev, tr_opts)
+        evo = inspect_route_evolution(doc_ev, detector_id=detector_id, field_id=field_id, wavelength_nm=wavelength_nm, top=int(max_routes))
+        summary = dict(mode=m_key, **evo)
         if out_path is not None:
             summary['written'] = atomic_write(str(out_path), json.dumps(summary, ensure_ascii=True, indent=2, allow_nan=False) + '\n', force)
         return summary

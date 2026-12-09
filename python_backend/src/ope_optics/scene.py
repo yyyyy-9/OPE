@@ -119,18 +119,51 @@ def normalize(raw):
                     p[ckey]=validate_coating_spec(params[ckey],f'{ident}.{ckey}')
         if typ=='prism':number(p['apex_deg'],'apex_deg',.001,179.9)
         if typ=='grating':
-            number(p['grooves_mm'],'grooves_mm',.001,20000);number(p['order'],'order',-1000,1000)
+            from .scattering_ops import (
+                validate_grating_orders_table,
+                validate_grating_zones,
+                validate_phase_poly,
+                validate_scattering_table,
+                validate_vls_coeffs,
+            )
+            has_poly = 'phase_poly' in params and params['phase_poly'] is not None
+            number(p['grooves_mm'],'grooves_mm',0.0 if has_poly else .001,20000);number(p['order'],'order',-1000,1000)
             if p['grating_mode']not in('reflection','transmission'):raise ValueError('Unknown grating mode')
             for side in('before','after'):
                 number(p['index_'+side],'index_'+side,1,4)
                 validate_material(p['material_'+side])
             if p['order']!=int(p['order']):raise ValueError('Order must be an integer')
             if p['surface_mode']not in('flat','cylinder','astigmatism'):raise ValueError('Invalid grating figure')
-            if 'radius_mm' in params:p['radius_mm']=number(params['radius_mm'],ident+'.radius_mm',-1e6,1e6)
+            if 'radius_mm' in params:
+                # Large finite radii represent weak curvature. Zero selects the plano base.
+                p['radius_mm'] = number(params['radius_mm'], ident + '.radius_mm')
             if 'conic' in params:p['conic']=number(params['conic'],ident+'.conic',-1e6,1e6)
             if 'profile' in params:
                 if params['profile'] not in ('sphere','conic','cylinder_u','cylinder_v'):raise ValueError('Invalid grating profile')
                 p['profile']=params['profile']
+            if 'phase_origin_rad' in params and params['phase_origin_rad'] is not None:
+                p['phase_origin_rad']=number(params['phase_origin_rad'],ident+'.phase_origin_rad',-1e6,1e6)
+            if 'vls_coeffs' in params and params['vls_coeffs'] is not None:
+                p['vls_coeffs']=validate_vls_coeffs(params['vls_coeffs'],ident+'.vls_coeffs')
+            if has_poly:
+                p['phase_poly']=validate_phase_poly(params['phase_poly'],ident+'.phase_poly')
+            if 'scattering_table' in params and params['scattering_table'] is not None:
+                p['scattering_table']=validate_scattering_table(params['scattering_table'],ident+'.scattering_table')
+            if 'orders' in params and params['orders'] is not None:
+                p['orders']=validate_grating_orders_table(params['orders'],ident,p)
+            if 'zones' in params and params['zones'] is not None:
+                if p['surface_mode']!='flat' or abs(float(p.get('radius_mm',0.0)))>1e-12:
+                    raise ValueError(ident+'.zones requires a planar grating (surface_mode="flat", radius_mm=0)')
+                p['zones']=validate_grating_zones(params['zones'],ident,p)
+        if typ=='jones':
+            from .scattering_ops import validate_jones_spec, validate_jones_zones
+            if p['shape']=='circle':
+                diam_j=params.get('diameter_mm',params.get('width_mm',p['diameter_mm']))
+                p['diameter_mm']=p['width_mm']=p['height_mm']=number(diam_j,ident+'.diameter_mm',.0001,10000)
+            jspec=validate_jones_spec(params,ident,defaults=p)
+            p.update(jspec)
+            if 'zones' in params and params['zones'] is not None:
+                p['zones']=validate_jones_zones(params['zones'],ident,p)
         if typ in('thin_lens','mla'):
             for k in ['focal_x_mm','focal_y_mm']:
                 if abs(p[k])<.01:raise ValueError('Focal length magnitude must be >=.01 mm')
@@ -455,13 +488,13 @@ def compile_scene(raw):
                 a=p['diameter_mm']/2 if p['shape']=='circle'else p['width_mm']/2;b=p['diameter_mm']/2 if p['shape']=='circle'else p['height_mm']/2
                 qmax=a*a if p['profile']=='cylinder_u'else b*b if p['profile']=='cylinder_v'else a*a if p['shape']=='circle'else a*a+b*b
                 if not all(math.isfinite(v)and abs(v)<=1e6 for v in bounds(qmax,p['radius_mm'],p['conic'],coeff(p))):raise ValueError('Mirror shape not real in aperture')
-            stage_type=dict(mirror='mirror',grating='grating',detector='detector',thin_lens='lens',mla='lenslet',diffuser='diffuser',fp='fp').get(typ,'aperture');circle=p.get('shape')=='circle'if typ in('mirror','splitter','diffuser','fp','detector')else typ=='thin_lens'
+            stage_type=dict(mirror='mirror',grating='grating',detector='detector',thin_lens='lens',mla='lenslet',diffuser='diffuser',fp='fp',jones='jones').get(typ,'aperture');circle=p.get('shape')=='circle'if typ in('mirror','splitter','diffuser','fp','detector','jones')else typ=='thin_lens'
             zc_m=tuple(p.get('zernike_coeff_mm',()))if typ in ('mirror','splitter') else()
             gs_m=p.get('grid_sag')if typ in ('mirror','splitter') else None
             zrad_m=float(p.get('zernike_radius_mm',0.5*(p['diameter_mm']if p.get('shape')=='circle'else max(p.get('width_mm',25.),p.get('height_mm',25.)))))if typ in ('mirror','splitter') else 0.
             zidx_m=p.get('zernike_indexing','fringe')if typ in ('mirror','splitter') else'fringe'
             a=o.stage(type=stage_type,circle=circle,radius=p.get('radius_mm',0),conic=p.get('conic',0),asphere=coeff(p),profile=p.get('profile','sphere'),blocked=typ=='block',stop=p if typ=='stop'else None,zernike_coeff_mm=zc_m,zernike_radius_mm=zrad_m,zernike_indexing=zidx_m,grid_sag=gs_m)
-            if circle and typ in('mirror','splitter','diffuser','fp'):a['w']=a['h']=p['diameter_mm']
+            if circle and typ in('mirror','splitter','diffuser','fp','jones'):a['w']=a['h']=p['diameter_mm']
             if typ=='block'and p['shape']=='circle':a.update(circle=True,w=p['width_mm'],h=p['width_mm'])
             if typ=='mla':a.update(w=p['pitch_mm']*p['count_x'],h=p['pitch_mm']*p['count_y'])
             if typ=='grating':a['figure']=dict(mode=p['surface_mode'],coefficient_nm=p['surface_coefficient_nm'])

@@ -79,7 +79,13 @@ def validate_spectral_coverage(model):
             used.update(action[key] for key in ('medium_before','medium_after') if key in action)
     for name in sorted(used):
         medium = model['media'][name]
-        if medium['model'] in ('birefringent', 'grin'):
+        if medium['model'] == 'birefringent':
+            from .anisotropic_grin import birefringent_indices
+            law = material_law(medium)
+            for wave in sorted(waves):
+                birefringent_indices(law, wave)
+            continue
+        if medium['model'] == 'grin':
             law = material_law(medium)
             for wave in sorted(waves):
                 refractive_index(law, wave)

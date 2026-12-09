@@ -13,6 +13,7 @@ import numpy as np
 
 from . import coherent
 from .coated_interface import coated_response, coating_spec
+from .scattering_ops import apply_grating_surface_soa, apply_jones_surface_soa
 from .anisotropic_grin import (
     birefringent_indices,
     eval_grin_n_and_grad,
@@ -23,7 +24,7 @@ from .anisotropic_grin import (
 )
 from .arrays import Arrays
 from .dispersion import refractive_index as disp_index
-from .interactions import fresnel, grating_batch, reflect, snell
+from .interactions import reflect
 from .models import rotation_xyz
 from .scene import EPS, compile_scene, frame
 from .surface_ops import conic_candidates, sag_gradient
@@ -49,6 +50,9 @@ def _radical_inverse_vec(indices: np.ndarray, base: int) -> np.ndarray:
 def source_rays_soa(compiled_model, *, max_rays: int = None):
     """Generate initial ray wavefront in Struct-of-Arrays format matching `nonsequential.source_rays`."""
     source = compiled_model['scene']['source']
+    if 'extended' in source:
+        from .extended_launch import launch_arrays
+        return launch_arrays(source, max_rays=max_rays)
     from .illumination import fields as parse_fields, spectral_samples
 
     has_multi = any(k in source for k in ('fields', 'wavelengths_nm')) or source.get('sampling') == 'hexapolar'
@@ -480,9 +484,11 @@ def _hit_curved_grating_batch(P: np.ndarray, K: np.ndarray, o):
     t2 = np.where(has_r, (-qb + sq) / (2.0 * safe_a), np.inf)
     t_best = np.full(len(P), np.inf, dtype=np.float64)
     for cand in (t_lin, t1, t2):
-        u_c = lo[:, 0] + cand * lk[:, 0]
-        v_c = lo[:, 1] + cand * lk[:, 1]
-        valid = np.isfinite(cand) & (cand > EPS) & (np.abs(u_c) <= hw + EPS) & (np.abs(v_c) <= hh + EPS)
+        fin = np.isfinite(cand) & (cand > EPS)
+        safe_cand = np.where(fin, cand, 0.0)
+        u_c = lo[:, 0] + safe_cand * lk[:, 0]
+        v_c = lo[:, 1] + safe_cand * lk[:, 1]
+        valid = fin & (np.abs(u_c) <= hw + EPS) & (np.abs(v_c) <= hh + EPS)
         t_best = np.where(valid & (cand < t_best), cand, t_best)
     ok = np.isfinite(t_best)
     t_use = np.where(ok, t_best, 0.0)
@@ -512,12 +518,21 @@ def can_use_soa(model_dict: dict) -> bool:
     return True
 
 
-def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_hits=True,
-                    display_limit: int = 240, progress=None):
-    """Execute full non-sequential wavefront-queue SoA ray tracing on a normalized `OpticalModel`."""
+def compile_soa_scene(model_dict: dict) -> tuple[dict, dict]:
+    """Precompile physical scene once for reuse across repeated SoA boundary probes."""
     from .optical_model import physical_scene
     scene_raw = physical_scene(model_dict)
-    compiled = compile_scene(scene_raw)
+    return scene_raw, compile_scene(scene_raw)
+
+
+def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_hits=True,
+                    display_limit: int = 240, progress=None,
+                    custom_src: dict = None, compiled_cache: tuple = None, probe_only: bool = False):
+    """Execute full non-sequential wavefront-queue SoA ray tracing on a normalized `OpticalModel`."""
+    if compiled_cache is not None:
+        scene_raw, compiled = compiled_cache
+    else:
+        scene_raw, compiled = compile_soa_scene(model_dict)
     settings = compiled['scene']['settings']
     objects = compiled['objects']
     n_objs = len(objects)
@@ -530,14 +545,27 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
 
     media_defs = model_dict.get('media', {})
     elem_by_id = {e['id']: e for e in model_dict['elements'] if e['enabled']}
+    comp_surf_ids = scene_raw.get('metadata', {}).get('component_surface_ids', {})
     obj_med_def = {}
     for o in objects:
+        if not o.solid:
+            continue
         el = elem_by_id.get(o.id)
-        if el and o.solid:
+        mid = None
+        if el:
             mid = el['parameters'].get('medium_id')
-            obj_med_def[o.id] = media_defs.get(mid, {'model': 'constant', 'index': o.params.get('index', 1.5)})
+            if mid is None and el['type'] == 'interface':
+                mid = el['parameters'].get('interaction', {}).get('medium_after')
+        elif o.id in comp_surf_ids:
+            for sid in comp_surf_ids[o.id]:
+                sel = elem_by_id.get(sid)
+                if sel and sel['type'] == 'interface':
+                    mid = sel['parameters'].get('interaction', {}).get('medium_after')
+                    if mid is not None:
+                        break
+        obj_med_def[o.id] = media_defs.get(mid, {'model': 'constant', 'index': o.params.get('index', 1.5)})
 
-    src = source_rays_soa(compiled, max_rays=max_paths)
+    src = custom_src if custom_src is not None else source_rays_soa(compiled, max_rays=max_paths)
     N0 = len(src['P'])
     branches_used = N0
     spawned_count = 0
@@ -685,11 +713,17 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
     keep_disp = display_limit > 0
     need_ray_ids = bool(capture_hits or spatial or keep_disp)
     disp_stride = max(1, N0 // max(1, display_limit // 2)) if keep_disp and N0 > display_limit else 1
-    track_mask = np.zeros(N0, dtype=bool)
-    if keep_disp and N0 > 0:
-        track_mask[::disp_stride] = True
-    tracked_segs = [[ ] for _ in range(N0)] if keep_disp else None
-    tracked_evts = [[ ] for _ in range(N0)] if keep_disp else None
+    # These indices address the display history pool, independently of physical
+    # source IDs. Reserve slots only for sampled rays, leaving room for their
+    # reflected/diffracted descendants even with millions of source samples.
+    track_ids = None
+    tracked_segs = tracked_evts = None
+    if keep_disp:
+        tracked = np.arange(0, N0, disp_stride, dtype=np.int64)
+        track_ids = np.full(N0, -1, dtype=np.int64)
+        track_ids[tracked] = np.arange(len(tracked), dtype=np.int64)
+        tracked_segs = [[] for _ in tracked]
+        tracked_evts = [[] for _ in tracked]
 
     state = dict(
         P=src['P'], K=src['K'], W=src['W'], W0=src['W0'], lam=src['lam'],
@@ -701,7 +735,7 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
         field_idx=src['field_idx'], pupil_center=src['pupil_center'],
         source_id=src['source_id'], suffix=(np.full(N0, '', dtype=object) if need_ray_ids else None),
         E=E_init,
-        track_id=(np.where(track_mask, np.arange(N0, dtype=np.int64), -1) if keep_disp else None),
+        track_id=track_ids,
         spatial_evts=([[] for _ in range(N0)] if spatial else None),
     )
 
@@ -730,7 +764,7 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
                 rc_idxs = rc_idxs[pick]
             for idx in rc_idxs:
                 tid = int(sub_state['track_id'][idx])
-                bucket.append(dict(
+                row_disp = dict(
                     id=f"s{int(sub_state['source_id'][idx])}{sub_state['suffix'][idx]}",
                     source_id=int(sub_state['source_id'][idx]),
                     field_id=src['field_ids'][int(sub_state['field_idx'][idx])],
@@ -745,7 +779,10 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
                     opl_available=bool(sub_state['opl_valid'][idx]),
                     segments=list(tracked_segs[tid]),
                     events=list(tracked_evts[tid]),
-                ))
+                )
+                if launch is not None:
+                    row_disp.update(coherent.snapshot(sub_state['E'][idx] if sub_state['E'] is not None else None, None))
+                bucket.append(row_disp)
 
     def subset_state(st_d, idx_arr):
         out = {}
@@ -775,6 +812,67 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
                 tracked_evts.append(list(tracked_evts[int(old_t)]))
                 out_t[ii] = new_t
         return out_t
+
+    def record_route_step(st_d, sc: int, elem_id: str, interaction_label: str,
+                          k_in: np.ndarray, n_in, n_out, *, suffix_tag: str = None):
+        """Atomically advance route signature, optional ray-ID suffix, coherent spatial history, and tracked display events."""
+        if suffix_tag is not None:
+            st_d['suffix'] = append_suffix(st_d['suffix'], suffix_tag)
+        st_d['route_code'] = advance_route_codes(st_d['route_code'], sc, interaction_label)
+        want_spatial = bool(spatial and st_d['spatial_evts'] is not None)
+        want_disp = bool(keep_disp and st_d['track_id'] is not None)
+        if want_spatial or want_disp:
+            canon_sid = stage_list[sc][0]
+            n_rays = len(st_d['P'])
+            n_in_arr = np.broadcast_to(np.asarray(n_in, dtype=np.float64), (n_rays,))
+            n_out_arr = np.broadcast_to(np.asarray(n_out, dtype=np.float64), (n_rays,))
+            has_E = st_d['E'] is not None
+            tids = st_d['track_id'] if want_disp else None
+            for ii in range(n_rays):
+                tid = int(tids[ii]) if want_disp else -1
+                if not want_spatial and tid < 0:
+                    continue
+                ev = dict(
+                    surface_id=canon_sid, element_id=elem_id,
+                    position_mm=st_d['P'][ii].tolist(),
+                    direction_in=k_in[ii].tolist(), direction_out=st_d['K'][ii].tolist(),
+                    index_before=float(n_in_arr[ii]), index_after=float(n_out_arr[ii]),
+                    accepted=True, interaction=interaction_label,
+                    weight=float(st_d['W'][ii]), opl_mm=float(st_d['opl'][ii]),
+                )
+                if has_E:
+                    ev.update(coherent.snapshot(st_d['E'][ii], None))
+                if want_spatial:
+                    st_d['spatial_evts'][ii].append(ev)
+                if tid >= 0:
+                    tracked_evts[tid].append(ev)
+
+    def admit_child_indices(indices: np.ndarray, weights: np.ndarray, w0: np.ndarray = None) -> np.ndarray:
+        """Apply optional min-weight pruning and max_paths budget admission, returning admitted subset."""
+        nonlocal spawned_count, branches_used, path_limit_rejected
+        if len(indices) == 0:
+            return indices
+        keep_idx = indices
+        keep_w = weights
+        if w0 is not None:
+            worth = (keep_w / np.maximum(1e-300, w0)) >= min_rel_w
+            if np.any(~worth):
+                n_drop = int(np.sum(~worth))
+                budget['truncated'] += float(np.sum(keep_w[~worth]))
+                spawned_count += n_drop
+                branches_used += n_drop
+            keep_idx = keep_idx[worth]
+            keep_w = keep_w[worth]
+        if len(keep_idx) == 0:
+            return keep_idx
+        space = max(0, max_paths - branches_used)
+        admit = min(len(keep_idx), space)
+        spawned_count += len(keep_idx)
+        branches_used += admit
+        if admit < len(keep_idx):
+            budget['truncated'] += float(np.sum(keep_w[admit:]))
+            path_limit_rejected += (len(keep_idx) - admit)
+        return keep_idx[:admit]
 
     unique_waves = sorted(set(float(x) for x in np.unique(state['lam'])))
 
@@ -1037,6 +1135,17 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
             if len(st_chunk['P']) > 0:
                 next_chunks.append(st_chunk)
 
+        soa_helpers = dict(
+            subset_state=subset_state,
+            admit_child_indices=admit_child_indices,
+            clone_tracked=clone_tracked,
+            record_route_step=record_route_step,
+            record_finished_display=record_finished_display,
+            push_chunk=push_chunk,
+            warn=warn,
+            budget=budget,
+        )
+
         for oi in np.unique(obj_hit):
             m_indices = np.flatnonzero(obj_hit == oi)
             o = objects[int(oi)]
@@ -1047,7 +1156,7 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
             uh = u_hit[m_indices]
             vh = v_hit[m_indices]
             ss = sub_hit[m_indices]
-            n1s = np.where(g_nexit_hit[m_indices] > 0.0, g_nexit_hit[m_indices], n1_hit[m_indices])
+            n1s = np.where(g_nexit_hit[m_indices] > 0.0, g_nexit_hit[m_indices], n_rate_hit[m_indices])
             kin_s = K_in_all[m_indices]
 
             # --- Block / Stop ---
@@ -1070,23 +1179,9 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
                     record_finished_display(sub_s, ~open_m, 'absorbed')
                 if np.any(open_m):
                     sc = stage_id_map[(int(oi), 0)]
-                    canon_sid = stage_list[sc][0]
                     oi_arr = np.flatnonzero(open_m)
                     open_st = subset_state(sub_s, oi_arr)
-                    open_st['route_code'] = advance_route_codes(open_st['route_code'], sc, 'stop')
-                    if spatial and open_st['spatial_evts'] is not None:
-                        for ii, ai in enumerate(oi_arr):
-                            ev_st = dict(
-                                surface_id=canon_sid, element_id=o.id,
-                                position_mm=open_st['P'][ii].tolist(),
-                                direction_in=kin_s[ai].tolist(), direction_out=open_st['K'][ii].tolist(),
-                                index_before=float(n1s[ai]), index_after=float(n1s[ai]),
-                                accepted=True, interaction='stop',
-                                weight=float(open_st['W'][ii]), opl_mm=float(open_st['opl'][ii]),
-                            )
-                            if open_st['E'] is not None:
-                                ev_st.update(coherent.snapshot(open_st['E'][ii], None))
-                            open_st['spatial_evts'][ii].append(ev_st)
+                    record_route_step(open_st, sc, o.id, 'stop', kin_s[oi_arr], n1s[oi_arr], n1s[oi_arr])
                     push_chunk(open_st)
                 continue
 
@@ -1135,28 +1230,14 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
                         entry[1] += cnt_rc
                         entry[2] += w_rc
 
-                if capture_hits or spatial:
+                if capture_hits or spatial or keep_disp:
                     canon_sid = stage_list[sc][0]
                     for ii in range(len(m_indices)):
-                        ray_id_str = f"s{int(sub_s['source_id'][ii])}{sub_s['suffix'][ii]}"
-                        h_row = dict(
-                            detector_id=o.id,
-                            ray_id=ray_id_str,
-                            source_id=int(sub_s['source_id'][ii]),
-                            wavelength_nm=float(sub_s['lam'][ii]),
-                            position_mm=sub_s['P'][ii].tolist(),
-                            direction=sub_s['K'][ii].tolist(),
-                            weight=float(sub_s['W'][ii]),
-                            u_mm=float(uh[ii]),
-                            v_mm=float(vh[ii]),
-                            pixel=[int(ix[ii]), int(iy[ii])],
-                            field_id=src['field_ids'][int(sub_s['field_idx'][ii])],
-                            pupil_center=bool(sub_s['pupil_center'][ii]),
-                        )
-                        if launch is not None:
-                            snap = coherent.snapshot(sub_s['E'][ii] if sub_s['E'] is not None else None, None)
-                            h_row.update(opl_mm=(float(sub_s['opl'][ii]) if sub_s['opl_valid'][ii] else None), **snap)
-                        if spatial and sub_s['spatial_evts'] is not None:
+                        tid = int(sub_s['track_id'][ii]) if (keep_disp and sub_s['track_id'] is not None) else -1
+                        need_ev = bool((spatial and sub_s['spatial_evts'] is not None) or tid >= 0)
+                        snap = coherent.snapshot(sub_s['E'][ii] if sub_s['E'] is not None else None, None) if launch is not None else None
+                        ev_det = None
+                        if need_ev:
                             ev_det = dict(
                                 surface_id=canon_sid, element_id=o.id,
                                 position_mm=sub_s['P'][ii].tolist(),
@@ -1165,10 +1246,33 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
                                 accepted=True, interaction='detector', weight=float(sub_s['W'][ii]),
                                 opl_mm=float(sub_s['opl'][ii]),
                             )
-                            if launch is not None:
+                            if snap is not None:
                                 ev_det.update(snap)
-                            h_row['_spatial_history'] = sub_s['spatial_evts'][ii] + [ev_det]
-                        hit_records.append(h_row)
+                            if tid >= 0:
+                                tracked_evts[tid].append(ev_det)
+                        if capture_hits or spatial:
+                            ray_id_str = f"s{int(sub_s['source_id'][ii])}{sub_s['suffix'][ii]}"
+                            h_row = dict(
+                                detector_id=o.id,
+                                ray_id=ray_id_str,
+                                source_id=int(sub_s['source_id'][ii]),
+                                wavelength_nm=float(sub_s['lam'][ii]),
+                                position_mm=sub_s['P'][ii].tolist(),
+                                direction=sub_s['K'][ii].tolist(),
+                                weight=float(sub_s['W'][ii]),
+                                u_mm=float(uh[ii]),
+                                v_mm=float(vh[ii]),
+                                pixel=[int(ix[ii]), int(iy[ii])],
+                                field_id=src['field_ids'][int(sub_s['field_idx'][ii])],
+                                pupil_center=bool(sub_s['pupil_center'][ii]),
+                            )
+                            if snap is not None:
+                                h_row.update(opl_mm=(float(sub_s['opl'][ii]) if sub_s['opl_valid'][ii] else None), **snap)
+                            if spatial and sub_s['spatial_evts'] is not None:
+                                h_row['_spatial_history'] = sub_s['spatial_evts'][ii] + [ev_det]
+                                if not p['absorb']:
+                                    sub_s['spatial_evts'][ii].append(ev_det)
+                            hit_records.append(h_row)
 
                 if p['absorb']:
                     budget['detected'] += float(np.sum(sub_s['W']))
@@ -1246,6 +1350,8 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
                         if is_biref:
                             c_loc = np.asarray(mdef['optic_axis'], dtype=np.float64)
                             c_world = (o.f['r'] @ c_loc) if mdef.get('optic_axis_frame', 'local') == 'local' else c_loc
+                            face_coating = st_obj.get('coating')
+                            is_ideal_ar = (face_coating is not None and face_coating.get('type') == 'ideal_ar')
                             if not ex_flag:
                                 # Entering birefringent crystal -> split into 'o' and 'e' wavefronts!
                                 for w_val in unique_waves:
@@ -1257,74 +1363,96 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
                                     n1w = float(n1d[wi[0]])
                                     no_v, ne_v = birefringent_indices(mdef, w_val)
                                     bi = refract_birefringent_batch(sw['K'], nw, c_world, n_in=n1w, no_out=no_v, ne_out=ne_v)
-                                    # Account average Fresnel reflection
-                                    R_avg = 0.5 * (bi['o']['R_power'] + bi['e']['R_power'])
-                                    if np.any(R_avg > 0.0):
-                                        if fresnel_split:
-                                            space = max(0, max_paths - branches_used)
-                                            r_child = subset_state(sw, np.arange(len(wi)))
-                                            r_child['K'] = bi['reflected']
-                                            r_child['W'] = sw['W'] * R_avg
-                                            r_child['suffix'] = append_suffix(sw['suffix'], 'R')
-                                            r_child['route_code'] = advance_route_codes(sw['route_code'], sc, 'Fresnel reflection')
-                                            r_child['track_id'] = clone_tracked(sw['track_id'])
-                                            if sw['E'] is not None:
-                                                r_child['E'], _ = coherent.dielectric(sw['E'], sw['K'], bi['reflected'], sw['K'], nw, n1w, 0.5 * (no_v + ne_v))
-                                            admit = min(len(wi), space)
-                                            spawned_count += len(wi)
-                                            branches_used += admit
-                                            if admit < len(wi):
-                                                budget['truncated'] += float(np.sum(r_child['W'][admit:]))
-                                                path_limit_rejected += (len(wi) - admit)
-                                            if admit > 0:
-                                                push_chunk(subset_state(r_child, np.arange(admit)))
-                                        else:
-                                            budget['untraced_reflection'] += float(np.sum(sw['W'] * R_avg))
+                                    R_o = np.where(bi['o']['tir'], 1.0, 0.0) if is_ideal_ar else bi['o']['R_power']
+                                    R_e = np.where(bi['e']['tir'], 1.0, 0.0) if is_ideal_ar else bi['e']['R_power']
+                                    T_o = 1.0 - R_o
+                                    T_e = 1.0 - R_e
 
-                                    # Split transmitted beam onto o-mode and e-mode eigen-polarizations!
-                                    for mode_tag in ('o', 'e'):
+                                    # Orthonormal transverse eigenmode decomposition for exact energy & phase closure
+                                    if sw['E'] is not None:
+                                        p_inc = np.maximum(1e-300, coherent.power(sw['E']))
+                                        po_raw = bi['o']['pol']
+                                        pe_raw = bi['e']['pol']
+                                        po_t = po_raw - np.sum(po_raw * sw['K'], axis=1, keepdims=True) * sw['K']
+                                        po_t /= np.maximum(1e-30, np.linalg.norm(po_t, axis=1, keepdims=True))
+                                        pe_t = pe_raw - np.sum(pe_raw * sw['K'], axis=1, keepdims=True) * sw['K']
+                                        pe_t = pe_t - np.sum(pe_t * po_t, axis=1, keepdims=True) * po_t
+                                        pe_n = np.linalg.norm(pe_t, axis=1, keepdims=True)
+                                        pe_t = np.where(pe_n > 1e-12, pe_t / np.maximum(1e-30, pe_n), np.cross(sw['K'], po_t))
+                                        amp_o = np.sum(sw['E'] * po_t, axis=1, keepdims=True)
+                                        amp_e = np.sum(sw['E'] * pe_t, axis=1, keepdims=True)
+                                        frac_o = np.abs(amp_o[:, 0]) ** 2 / p_inc
+                                        frac_e = np.abs(amp_e[:, 0]) ** 2 / p_inc
+                                        R_eff = frac_o * R_o + frac_e * R_e
+                                        mode_amps = {'o': amp_o, 'e': amp_e}
+                                        mode_fracs = {'o': frac_o, 'e': frac_e}
+                                    else:
+                                        R_eff = 0.5 * (R_o + R_e)
+                                        mode_amps = None
+                                        mode_fracs = {'o': np.full(len(wi), 0.5), 'e': np.full(len(wi), 0.5)}
+
+                                    if np.any(R_eff > 0.0):
+                                        if fresnel_split:
+                                            has_br = np.flatnonzero(R_eff > 0.0)
+                                            adm_r = admit_child_indices(has_br, sw['W'][has_br] * R_eff[has_br])
+                                            if len(adm_r) > 0:
+                                                r_child = subset_state(sw, adm_r)
+                                                r_child['K'] = bi['reflected'][adm_r]
+                                                r_child['W'] = sw['W'][adm_r] * R_eff[adm_r]
+                                                r_child['track_id'] = clone_tracked(r_child['track_id'])
+                                                if sw['E'] is not None:
+                                                    er_raw, _ = coherent.dielectric(
+                                                        sw['E'][adm_r], sw['K'][adm_r], bi['reflected'][adm_r],
+                                                        sw['K'][adm_r], nw[adm_r], n1w, 0.5 * (no_v + ne_v),
+                                                    )
+                                                    pr_raw = coherent.power(er_raw)
+                                                    r_scale = np.where(pr_raw > 1e-300, np.sqrt(r_child['W'] / np.maximum(1e-300, pr_raw)), 0.0)
+                                                    r_child['E'] = er_raw * r_scale[:, None]
+                                                record_route_step(r_child, sc, o.id, 'Fresnel reflection',
+                                                                  sw['K'][adm_r], n1w, n1w, suffix_tag='R')
+                                                push_chunk(r_child)
+                                        else:
+                                            budget['untraced_reflection'] += float(np.sum(sw['W'] * R_eff))
+
+                                    # Split transmitted beam onto e-mode (cloned child) first, then o-mode (reuses parent track_id)
+                                    mode_T = {'o': T_o, 'e': T_e}
+                                    for mode_tag in ('e', 'o'):
                                         bm = bi[mode_tag]
-                                        live_m = np.flatnonzero(~bm['tir'])
+                                        T_m = mode_T[mode_tag]
+                                        w_all = sw['W'] * mode_fracs[mode_tag] * T_m
+                                        active_m = (~bm['tir']) & (w_all > 1e-24 * np.maximum(1e-300, sw['W']))
+                                        dust_m = (~bm['tir']) & (~active_m) & (w_all > 0.0)
+                                        if np.any(dust_m):
+                                            budget['truncated'] += float(np.sum(w_all[dust_m]))
+                                        live_m = np.flatnonzero(active_m)
                                         if len(live_m) == 0:
                                             continue
+                                        if mode_tag == 'e':
+                                            live_m = admit_child_indices(live_m, w_all[live_m])
+                                            if len(live_m) == 0:
+                                                continue
                                         mc = subset_state(sw, live_m)
                                         pol_vec = bm['pol'][live_m]
-                                        if sw['E'] is not None:
-                                            # Project incident electric field onto mode eigen-polarization
-                                            E_sub = sw['E'][live_m]
-                                            p_inc = np.maximum(1e-300, coherent.power(E_sub))
-                                            amp_proj = np.sum(E_sub * pol_vec, axis=1, keepdims=True)
-                                            E_mode = np.sqrt(bm['T_power'][live_m])[:, None] * amp_proj * pol_vec
-                                            mc['E'] = E_mode
-                                            mc['W'] = coherent.power(E_mode) * (sw['W'][live_m] / p_inc)
-                                        else:
-                                            mc['W'] = sw['W'][live_m] * (0.5 * bm['T_power'][live_m])
+                                        if mode_amps is not None:
+                                            mc['E'] = np.sqrt(T_m[live_m])[:, None] * mode_amps[mode_tag][live_m] * pol_vec
+                                        mc['W'] = w_all[live_m]
                                         mc['K'] = bm['s_ray'][live_m]
                                         mc['med'][:] = int(oi)
                                         mc['q_biref'] = bm['q_vec'][live_m]
                                         mc['has_q_biref'][:] = True
                                         mc['n_ray_biref'] = bm['n_ray'][live_m]
-                                        mc['suffix'] = append_suffix(mc['suffix'], 'To' if mode_tag == 'o' else 'Te')
-                                        mc['route_code'] = advance_route_codes(mc['route_code'], sc, f'Snell_{mode_tag}')
                                         if mode_tag == 'e':
                                             mc['track_id'] = clone_tracked(mc['track_id'])
-                                            space = max(0, max_paths - branches_used)
-                                            admit = min(len(live_m), space)
-                                            spawned_count += len(live_m)
-                                            branches_used += admit
-                                            if admit < len(live_m):
-                                                budget['truncated'] += float(np.sum(mc['W'][admit:]))
-                                                path_limit_rejected += (len(live_m) - admit)
-                                            if admit > 0:
-                                                push_chunk(subset_state(mc, np.arange(admit)))
-                                        else:
-                                            push_chunk(mc)
+                                        record_route_step(mc, sc, o.id, f'Snell_{mode_tag}',
+                                                          sw['K'][live_m], n1w, bm['n_ray'][live_m],
+                                                          suffix_tag=('To' if mode_tag == 'o' else 'Te'))
+                                        push_chunk(mc)
                             else:
                                 # Exiting birefringent crystal into ambient using exact phase wavevector q_biref!
                                 ex_res = refract_from_birefringent_to_isotropic(sd['K'], sd['q_biref'], nd, ambient_n)
-                                R_ex = ex_res['R_power']
-                                T_ex = ex_res['T_power']
                                 tir_ex = ex_res['tir']
+                                R_ex = np.where(tir_ex, 1.0, 0.0) if is_ideal_ar else ex_res['R_power']
+                                T_ex = 1.0 - R_ex
                                 budget['untraced_reflection'] += float(np.sum(sd['W'][~tir_ex] * R_ex[~tir_ex]))
                                 if np.any(tir_ex):
                                     budget['untraced_reflection'] += float(np.sum(sd['W'][tir_ex]))
@@ -1339,8 +1467,9 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
                                     se['med'][:] = -1
                                     se['has_q_biref'][:] = False
                                     se['q_biref'][:] = 0.0
-                                    se['suffix'] = append_suffix(se['suffix'], 'T')
-                                    se['route_code'] = advance_route_codes(se['route_code'], sc, 'Snell')
+                                    record_route_step(se, sc, o.id, 'Snell',
+                                                      sd['K'][live_ex], sd['n_ray_biref'][live_ex], ambient_n,
+                                                      suffix_tag='T')
                                     push_chunk(se)
                             continue
 
@@ -1406,7 +1535,7 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
                                 st_tir['W'] = sw['W'][ti] * R_v[ti]
                                 if refl_E is not None:
                                     st_tir['E'] = refl_E[ti]
-                                st_tir['route_code'] = advance_route_codes(st_tir['route_code'], sc, 'TIR')
+                                record_route_step(st_tir, sc, o.id, 'TIR', sw['K'][ti], n1_arr[ti], n1_arr[ti])
                                 push_chunk(st_tir)
 
                             nt_i = np.flatnonzero(~tir_w)
@@ -1418,45 +1547,17 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
                             if len(has_r):
                                 r_weights = sw['W'][has_r] * R_v[has_r]
                                 if fresnel_split:
-                                    # Prune sub-threshold reflected rays immediately before consuming max_paths!
-                                    worth = (r_weights / np.maximum(1e-300, sw['W0'][has_r])) >= min_rel_w
-                                    if np.any(~worth):
-                                        budget['truncated'] += float(np.sum(r_weights[~worth]))
-                                        spawned_count += int(np.sum(~worth))
-                                        branches_used += int(np.sum(~worth))
-                                    hr_keep = has_r[worth]
-                                    if len(hr_keep):
-                                        space = max(0, max_paths - branches_used)
-                                        admit = min(len(hr_keep), space)
-                                        spawned_count += len(hr_keep)
-                                        branches_used += admit
-                                        if admit < len(hr_keep):
-                                            budget['truncated'] += float(np.sum((sw['W'][hr_keep[admit:]] * R_v[hr_keep[admit:]])))
-                                            path_limit_rejected += (len(hr_keep) - admit)
-                                        if admit > 0:
-                                            adm_i = hr_keep[:admit]
-                                            rc_st = subset_state(sw, adm_i)
-                                            rc_st['K'] = refl_k[adm_i]
-                                            rc_st['W'] = sw['W'][adm_i] * R_v[adm_i]
-                                            if refl_E is not None:
-                                                rc_st['E'] = refl_E[adm_i]
-                                            rc_st['suffix'] = append_suffix(rc_st['suffix'], 'R')
-                                            rc_st['route_code'] = advance_route_codes(rc_st['route_code'], sc, 'Fresnel reflection')
-                                            rc_st['track_id'] = clone_tracked(rc_st['track_id'])
-                                            if spatial and rc_st['spatial_evts'] is not None:
-                                                for ii, ai in enumerate(adm_i):
-                                                    ev_r = dict(
-                                                        surface_id=canon_sid, element_id=o.id,
-                                                        position_mm=sw['P'][ai].tolist(),
-                                                        direction_in=sw['K'][ai].tolist(), direction_out=refl_k[ai].tolist(),
-                                                        index_before=float(n1_arr[ai]), index_after=float(n1_arr[ai]),
-                                                        accepted=True, interaction='Fresnel reflection',
-                                                        weight=float(rc_st['W'][ii]), opl_mm=float(sw['opl'][ai]),
-                                                    )
-                                                    if refl_E is not None:
-                                                        ev_r.update(coherent.snapshot(refl_E[ai], None))
-                                                    rc_st['spatial_evts'][ii].append(ev_r)
-                                            push_chunk(rc_st)
+                                    adm_i = admit_child_indices(has_r, r_weights, sw['W0'][has_r])
+                                    if len(adm_i) > 0:
+                                        rc_st = subset_state(sw, adm_i)
+                                        rc_st['K'] = refl_k[adm_i]
+                                        rc_st['W'] = sw['W'][adm_i] * R_v[adm_i]
+                                        if refl_E is not None:
+                                            rc_st['E'] = refl_E[adm_i]
+                                        rc_st['track_id'] = clone_tracked(rc_st['track_id'])
+                                        record_route_step(rc_st, sc, o.id, 'Fresnel reflection',
+                                                          sw['K'][adm_i], n1_arr[adm_i], n1_arr[adm_i], suffix_tag='R')
+                                        push_chunk(rc_st)
                                 else:
                                     budget['untraced_reflection'] += float(np.sum(r_weights))
 
@@ -1467,28 +1568,14 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
                             tc_st['med'][:] = target_med
                             if trans_E is not None:
                                 tc_st['E'] = trans_E[nt_i]
-                            tc_st['suffix'] = append_suffix(tc_st['suffix'], 'T')
-                            tc_st['route_code'] = advance_route_codes(tc_st['route_code'], sc, 'Snell')
-                            if spatial and tc_st['spatial_evts'] is not None:
-                                for ii, ai in enumerate(nt_i):
-                                    ev_t = dict(
-                                        surface_id=canon_sid, element_id=o.id,
-                                        position_mm=sw['P'][ai].tolist(),
-                                        direction_in=sw['K'][ai].tolist(), direction_out=trans_k[ai].tolist(),
-                                        index_before=float(n1_arr[ai]), index_after=float(n2_arr[ai]),
-                                        accepted=True, interaction='Snell',
-                                        weight=float(tc_st['W'][ii]), opl_mm=float(sw['opl'][ai]),
-                                    )
-                                    if trans_E is not None:
-                                        ev_t.update(coherent.snapshot(trans_E[ai], None))
-                                    tc_st['spatial_evts'][ii].append(ev_t)
+                            record_route_step(tc_st, sc, o.id, 'Snell',
+                                              sw['K'][nt_i], n1_arr[nt_i], n2_arr[nt_i], suffix_tag='T')
                             push_chunk(tc_st)
                 continue
 
             # --- Splitter ---
             if typ == 'splitter':
                 sc = stage_id_map[(int(oi), 0)]
-                canon_sid = stage_list[sc][0]
                 refl_k = reflect(sub_s['K'], nh, NP_OPS)
                 coating = coating_spec(p)
                 if coating is not None:
@@ -1510,36 +1597,16 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
                 budget['absorbed'] += float(np.sum(sub_s['W'] * loss_s))
                 reflected_ids = np.flatnonzero(R_s > 0.)
                 if len(reflected_ids):
-                    space = max(0, max_paths - branches_used)
-                    admit = min(len(reflected_ids), space)
-                    spawned_count += len(reflected_ids)
-                    branches_used += admit
-                    if admit < len(reflected_ids):
-                        budget['truncated'] += float(np.sum((sub_s['W'] * R_s)[reflected_ids[admit:]]))
-                        path_limit_rejected += (len(reflected_ids) - admit)
-                    if admit > 0:
-                        accepted_ids = reflected_ids[:admit]
+                    accepted_ids = admit_child_indices(reflected_ids, (sub_s['W'] * R_s)[reflected_ids])
+                    if len(accepted_ids) > 0:
                         sr_c = subset_state(sub_s, accepted_ids)
                         sr_c['K'] = refl_k[accepted_ids]
                         sr_c['W'] = sub_s['W'][accepted_ids] * R_s[accepted_ids]
                         if E_refl is not None:
                             sr_c['E'] = E_refl[accepted_ids]
-                        sr_c['suffix'] = append_suffix(sr_c['suffix'], 'R')
-                        sr_c['route_code'] = advance_route_codes(sr_c['route_code'], sc, 'split R')
                         sr_c['track_id'] = clone_tracked(sr_c['track_id'])
-                        if spatial and sr_c['spatial_evts'] is not None:
-                            for ii, ai in enumerate(accepted_ids):
-                                ev_sr = dict(
-                                    surface_id=canon_sid, element_id=o.id,
-                                    position_mm=sr_c['P'][ii].tolist(),
-                                    direction_in=kin_s[ai].tolist(), direction_out=sr_c['K'][ii].tolist(),
-                                    index_before=float(n1s[ai]), index_after=float(n1s[ai]),
-                                    accepted=True, interaction='split R',
-                                    weight=float(sr_c['W'][ii]), opl_mm=float(sr_c['opl'][ii]),
-                                )
-                                if sr_c['E'] is not None:
-                                    ev_sr.update(coherent.snapshot(sr_c['E'][ii], None))
-                                sr_c['spatial_evts'][ii].append(ev_sr)
+                        record_route_step(sr_c, sc, o.id, 'split R',
+                                          kin_s[accepted_ids], n1s[accepted_ids], n1s[accepted_ids], suffix_tag='R')
                         push_chunk(sr_c)
 
                 if np.any(T_s > 0.0):
@@ -1548,29 +1615,23 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
                     st_c['W'] = sub_s['W'][ti] * T_s[ti]
                     if E_tran is not None:
                         st_c['E'] = E_tran[ti]
-                    st_c['suffix'] = append_suffix(st_c['suffix'], 'T')
-                    st_c['route_code'] = advance_route_codes(st_c['route_code'], sc, 'split T')
-                    if spatial and st_c['spatial_evts'] is not None:
-                        for ii, ai in enumerate(ti):
-                            ev_st = dict(
-                                surface_id=canon_sid, element_id=o.id,
-                                position_mm=st_c['P'][ii].tolist(),
-                                direction_in=kin_s[ai].tolist(), direction_out=st_c['K'][ii].tolist(),
-                                index_before=float(n1s[ai]), index_after=float(n1s[ai]),
-                                accepted=True, interaction='split T',
-                                weight=float(st_c['W'][ii]), opl_mm=float(st_c['opl'][ii]),
-                            )
-                            if st_c['E'] is not None:
-                                ev_st.update(coherent.snapshot(st_c['E'][ii], None))
-                            st_c['spatial_evts'][ii].append(ev_st)
+                    record_route_step(st_c, sc, o.id, 'split T',
+                                      kin_s[ti], n1s[ti], n1s[ti], suffix_tag='T')
                     push_chunk(st_c)
                 continue
 
-            # --- Mirror & Flat Grating ---
+            # --- Ideal Polarization / Zoned Jones Surface ---
+            if typ == 'jones':
+                sc = stage_id_map[(int(oi), 0)]
+                apply_jones_surface_soa(
+                    sub_s, uh, vh, kin_s, n1s,
+                    o=o, sc=sc, helpers=soa_helpers,
+                )
+                continue
+
+            # --- Mirror & Unified Grating (flat/curved/VLS/phase_poly/multi-order/zoned/RCWA) ---
             if typ in ('mirror', 'grating'):
                 sc = stage_id_map[(int(oi), 0)]
-                canon_sid = stage_list[sc][0]
-                st0 = o.stages[0]
                 if typ == 'mirror':
                     k_out = reflect(sub_s['K'], nh, NP_OPS)
                     coating = coating_spec(p)
@@ -1588,140 +1649,14 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
                             sub_s['E'] = coherent.specular(sub_s['E'], nh, coherent.coefficient(fac, p['reflection_phase_rad']))
                     sub_s['W'] *= fac
                     sub_s['K'] = k_out
-                    sub_s['route_code'] = advance_route_codes(sub_s['route_code'], sc, 'mirror')
-                    if spatial and sub_s['spatial_evts'] is not None:
-                        for ii in range(len(m_indices)):
-                            ev_m = dict(
-                                surface_id=canon_sid, element_id=o.id,
-                                position_mm=sub_s['P'][ii].tolist(),
-                                direction_in=kin_s[ii].tolist(), direction_out=k_out[ii].tolist(),
-                                index_before=float(n1s[ii]), index_after=float(n1s[ii]),
-                                accepted=True, interaction='mirror',
-                                weight=float(sub_s['W'][ii]), opl_mm=float(sub_s['opl'][ii]),
-                            )
-                            if sub_s['E'] is not None:
-                                ev_m.update(coherent.snapshot(sub_s['E'][ii], None))
-                            sub_s['spatial_evts'][ii].append(ev_m)
+                    record_route_step(sub_s, sc, o.id, 'mirror', kin_s, n1s, n1s)
                     push_chunk(sub_s)
                 else:
-                    sf = st0['f']
-                    phi = math.radians(p.get('groove_angle_deg', 90.0))
-                    groove = sf['v'] if abs(phi - 0.5 * math.pi) < 1e-12 else (math.cos(phi) * sf['u'] + math.sin(phi) * sf['v'])
-                    u0_chord = np.cross(groove, sf['n'])
-                    u0_chord /= np.linalg.norm(u0_chord)
-                    is_curved_sub = abs(float(p.get('radius_mm', 0.0))) > 1e-12
-                    is_quad_fig = p.get('surface_mode', 'flat') != 'flat' and not is_curved_sub
-                    trans_g = p['grating_mode'] == 'transmission'
-                    for w_val in unique_waves:
-                        wi = np.flatnonzero(np.abs(sub_s['lam'] - w_val) < 1e-9)
-                        if len(wi) == 0:
-                            continue
-                        sw = subset_state(sub_s, wi)
-                        nw = nh[wi]
-                        n1_g = float(n1s[wi[0]])
-                        n2_g = float(disp_index(p['material_after'], w_val, p['index_after'])) if trans_g else n1_g
-                        if is_curved_sub:
-                            # Exact Fermat-stationary local grating vector K_g = G * (u0 - (u0.n)*n) for ruled curved/Rowland gratings
-                            dot_un = np.sum(u0_chord[None, :] * nw, axis=1, keepdims=True)
-                            u_tan_raw = u0_chord[None, :] - dot_un * nw
-                            g_scale = np.linalg.norm(u_tan_raw, axis=1, keepdims=True)  # cos(slope) along dispersion chord
-                            u_tan = u_tan_raw / np.maximum(1e-15, g_scale)
-                            v_tan = np.cross(nw, u_tan)
-                            v_tan /= np.maximum(1e-15, np.linalg.norm(v_tan, axis=1, keepdims=True))
-                            shift = (int(p['order']) * w_val * 1e-6 * float(p['grooves_mm']) / n1_g) * g_scale
-                            ku = np.sum(sw['K'] * u_tan, axis=1, keepdims=True) + shift
-                            kv = np.sum(sw['K'] * v_tan, axis=1, keepdims=True)
-                            sign_n = np.where(np.sum(sw['K'] * nw, axis=1, keepdims=True) > 0.0, -1.0, 1.0)
-                            if trans_g:
-                                ku = ku * (n1_g / n2_g)
-                                kv = kv * (n1_g / n2_g)
-                                sign_n = -sign_n
-                            disc_g = 1.0 - ku * ku - kv * kv
-                            prop = (disc_g[:, 0] >= -1e-12)
-                            kw_all = ku * u_tan + kv * v_tan + sign_n * np.sqrt(np.clip(disc_g, 0.0, np.inf)) * nw
-                            kw_all /= np.maximum(1e-30, np.linalg.norm(kw_all, axis=1, keepdims=True))
-                        else:
-                            # Transform to stage local frame for grating_batch
-                            lk_in = sw['K'] @ sf['r']
-                            ln_g = nw @ sf['r']
-                            lg_v = [math.cos(phi), math.sin(phi), 0.0]
-                            lk_out, prop = grating_batch(
-                                lk_in, ln_g, lg_v, w_val, p['grooves_mm'], int(p['order']),
-                                n1_g, NP_OPS, index_out=n2_g, transmitted=trans_g,
-                            )
-                            prop = np.asarray(prop, dtype=bool)
-                            kw_all = lk_out @ sf['r'].T
-                        if np.any(~prop):
-                            budget['error'] += float(np.sum(sw['W'][~prop]))
-                            record_finished_display(sw, ~prop, 'no_order')
-                        pi = np.flatnonzero(prop)
-                        if len(pi) == 0:
-                            continue
-                        sp_g = subset_state(sw, pi)
-                        kw_out = kw_all[pi]
-                        fac_g = float(p['transmittance'] if trans_g else p['reflectance'])
-                        if sp_g['E'] is not None and p.get('coherent_grating', False) and not is_quad_fig:
-                            p_bef = np.maximum(1e-300, coherent.power(sp_g['E']))
-                            if is_curved_sub:
-                                # Exact chord-ruling phase: phi_g = 2*pi*m*G * ((P - P0) . u0_chord) matches K_g = grad_surf(N)!
-                                n_loc = nw[pi]
-                                v_loc = groove[None, :] - np.sum(groove[None, :] * n_loc, axis=1, keepdims=True) * n_loc
-                                v_loc /= np.maximum(1e-15, np.linalg.norm(v_loc, axis=1, keepdims=True))
-                                def _ts(rk):
-                                    pr = v_loc - np.sum(v_loc * rk, axis=1, keepdims=True) * rk
-                                    rn = np.linalg.norm(pr, axis=1, keepdims=True)
-                                    fb = np.cross(n_loc, rk)
-                                    fn = np.linalg.norm(fb, axis=1, keepdims=True)
-                                    ax = np.eye(3)[np.argmin(np.abs(rk), axis=1)]
-                                    fb = np.where(fn > 1e-12, fb, np.cross(rk, ax))
-                                    ch = np.where(rn > 1e-12, pr, fb)
-                                    return ch / np.maximum(1e-15, np.linalg.norm(ch, axis=1, keepdims=True))
-                                s_in_g = _ts(sp_g['K'])
-                                p_in_g = np.cross(sp_g['K'], s_in_g)
-                                s_out_g = _ts(kw_out)
-                                p_out_g = np.cross(s_out_g, kw_out) if not trans_g else np.cross(kw_out, s_out_g)
-                                es_g = np.sum(sp_g['E'] * s_in_g, axis=1, keepdims=True)
-                                ep_g = np.sum(sp_g['E'] * p_in_g, axis=1, keepdims=True)
-                                c_s_g = coherent.coefficient(p['te_efficiency'], p['te_phase_rad'])
-                                c_p_g = coherent.coefficient(p['tm_efficiency'], p['tm_phase_rad'])
-                                disp_u0 = np.sum((sp_g['P'] - sf['p'][None, :]) * u0_chord[None, :], axis=1)
-                                cyc_g = np.remainder(int(p['order']) * float(p['grooves_mm']) * disp_u0, 1.0)
-                                sp_g['E'] = np.exp(2j * np.pi * cyc_g)[:, None] * (c_s_g * es_g * s_out_g + c_p_g * ep_g * p_out_g)
-                            else:
-                                sp_g['E'] = coherent.grating(
-                                    sp_g['E'], sp_g['K'], kw_out, sf['n'][None, :], groove[None, :],
-                                    sp_g['P'] - sf['p'][None, :],
-                                    order=p['order'], grooves_mm=p['grooves_mm'],
-                                    te_efficiency=p['te_efficiency'], tm_efficiency=p['tm_efficiency'],
-                                    te_phase_rad=p['te_phase_rad'], tm_phase_rad=p['tm_phase_rad'],
-                                    mode=p['grating_mode'],
-                                )
-                            fac_vec = coherent.power(sp_g['E']) / p_bef
-                        else:
-                            if sp_g['E'] is not None:
-                                sp_g['E'] = None
-                                warn(f"{o.id}: {'curved functional grating has no declared coherent phase' if is_quad_fig and p.get('coherent_grating', False) else 'no complex optical response for grating'}")
-                            fac_vec = np.full(len(pi), fac_g, dtype=np.float64)
-                        rej_key = 'functional_rejection' if trans_g else 'absorbed'
-                        budget[rej_key] += float(np.sum(sp_g['W'] * (1.0 - fac_vec)))
-                        sp_g['W'] = sp_g['W'] * fac_vec
-                        sp_g['K'] = kw_out
-                        g_lbl = 'grating transmission' if trans_g else 'grating'
-                        sp_g['route_code'] = advance_route_codes(sp_g['route_code'], sc, g_lbl)
-                        if spatial and sp_g['spatial_evts'] is not None:
-                            for ii, ai in enumerate(pi):
-                                ev_g = dict(
-                                    surface_id=canon_sid, element_id=o.id,
-                                    position_mm=sp_g['P'][ii].tolist(),
-                                    direction_in=sw['K'][ai].tolist(), direction_out=kw_out[ii].tolist(),
-                                    index_before=n1_g, index_after=n2_g,
-                                    accepted=True, interaction=g_lbl,
-                                    weight=float(sp_g['W'][ii]), opl_mm=float(sp_g['opl'][ii]),
-                                )
-                                if sp_g['E'] is not None:
-                                    ev_g.update(coherent.snapshot(sp_g['E'][ii], None))
-                                sp_g['spatial_evts'][ii].append(ev_g)
-                        push_chunk(sp_g)
+                    apply_grating_surface_soa(
+                        sub_s, nh, uh, vh, kin_s, n1s,
+                        o=o, sc=sc, unique_waves=unique_waves,
+                        disp_index=disp_index, helpers=soa_helpers,
+                    )
                 continue
 
             # --- Thin Lens & Microlens Array (MLA) ---
@@ -1751,7 +1686,7 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
                 if sub_s['E'] is not None:
                     sub_s['E'] = None
                     warn(f"{o.id}: no complex optical response for {typ}")
-                sub_s['route_code'] = advance_route_codes(sub_s['route_code'], sc, typ)
+                record_route_step(sub_s, sc, o.id, typ, kin_s, n1s, n1s)
                 push_chunk(sub_s)
                 continue
 
@@ -1777,6 +1712,14 @@ def trace_scene_soa(model_dict: dict, *, jones_uv=None, spatial=False, capture_h
     if path_limit_rejected:
         warn(f'Branch limit rejected {path_limit_rejected} paths; weights counted as truncated.')
     budget['closure_error'] = budget['launched'] - sum(v for k, v in budget.items() if k != 'launched')
+
+    if probe_only:
+        return dict(
+            hits=hit_records,
+            counts=dict(released=src['total_released'], received=len(hit_records),
+                        path_limit_rejected=path_limit_rejected),
+            warnings=warnings,
+        )
 
     # Build detectors summary using vectorized statistics!
     from .analysis import spot_statistics

@@ -278,6 +278,16 @@ TOOLS = [
         },
     },
     {
+        'name': 'ope_source',
+        'description': 'Inspect source moments or configure illumination on a model copy. Supply out_path when editing. CSV embeds weighted angular or joint position-angle rows. See docs/EXTENDED_SOURCES.md.',
+        'inputSchema': {'type':'object', 'required':['input_path'], 'properties':{
+            'input_path':{'type':'string'}, 'out_path':{'type':'string'},
+            'samples_out':{'type':'string','description':'Optional normalized CSV output path'},
+            'settings':{'type':'object','description':'Illumination overrides, e.g. {"divergence_x_mrad":1,"extended":{"angular":"gaussian","width":"fwhm","angle_samples":[17,1]}}'},
+            'csv_path':{'type':'string','description':'ax_mrad,ay_mrad,weight optionally preceded by x_mm,y_mm'},
+            'force':{'type':'boolean','default':False}}},
+    },
+    {
         'name': 'ope_inspect_system',
         'description': 'One-shot system-level simulation, deterministic 3D geometry/sequence sanity audit, & visual inspection! Accepts a .ope.json OR .zmx file (converting .zmx deterministically in code — never hand-parse .zmx), runs physical ray/field tracing, sequential performance (when compatible), optional coherent convergence audit, writes report.md + JSONs + PNG plots into out_dir, and returns a compact structured summary (verification_tiers, quality, checks, key_metrics, and artifact paths).',
         'inputSchema': {
@@ -308,7 +318,7 @@ TOOLS = [
             'properties': {
                 'input_path': {'type': 'string'},
                 'out_path': {'type': 'string', 'description': 'Optional output path; creates a new *_add_<ID> file if omitted'},
-                'elem_type': {'type': 'string', 'enum': ['lens', 'cylindrical_lens', 'mirror', 'plate', 'birefringent_plate', 'splitter', 'stop', 'grating', 'detector']},
+                'elem_type': {'type': 'string', 'enum': ['lens', 'cylindrical_lens', 'mirror', 'plate', 'birefringent_plate', 'splitter', 'stop', 'grating', 'jones', 'detector']},
                 'elem_id': {'type': 'string'},
                 'name': {'type': 'string'},
                 'after': {'type': 'string', 'description': 'Upstream element ID or SOURCE'},
@@ -346,6 +356,22 @@ TOOLS = [
                 'tm_efficiency': {'type': 'number'},
                 'te_phase_rad': {'type': 'number', 'default': 0.0},
                 'tm_phase_rad': {'type': 'number', 'default': 0.0},
+                'orders': {'type': 'array', 'description': 'Optional multi-order grating diffraction table (supports per-order efficiency, phase, 2x2 jones, or RCWA scattering_table)'},
+                'vls_coeffs': {'type': 'array', 'items': {'type': 'number'}, 'description': '1D Variable Line Spacing (VLS) grating coefficients [h1, h2, ...] in lines/mm^(k+1)'},
+                'phase_poly': {'description': '2D generalized grating phase polynomial Phi(u, v) terms [[p, q, coeff], ...] or {units, terms}'},
+                'phase_origin_rad': {'type': 'number', 'description': 'Constant groove registration phase origin (rad)'},
+                'scattering_table': {'type': 'object', 'description': 'External k_parallel / angle_deg tabulated RCWA/LIVIA complex 2x2 Jones scattering table'},
+                'zones': {'type': 'array', 'description': 'Planar spatial zone partitions (rectangle/circle/annulus/all) for grating or jones surface'},
+                'jones_kind': {'type': 'string', 'enum': ['bypass', 'absorb', 'polarizer', 'waveplate', 'rotator', 'custom'], 'default': 'bypass'},
+                'axis_deg': {'type': 'number', 'default': 0.0},
+                'fast_axis_deg': {'type': 'number', 'default': 0.0},
+                'retardance_waves': {'type': 'number', 'default': 0.0},
+                'retardance_rad': {'type': 'number'},
+                'waveplate_type': {'type': 'string', 'enum': ['qwp', 'hwp']},
+                'angle_deg': {'type': 'number', 'default': 0.0},
+                'phase_rad': {'type': 'number', 'default': 0.0},
+                'jones_matrix': {'type': 'array', 'description': 'Passive 2x2 complex matrix of [re, im] pairs when jones_kind="custom"'},
+                'reciprocal': {'type': 'boolean', 'description': 'For rotator: false=Faraday (non-reciprocal), true=optical activity (reciprocal)'},
                 'pixels_x': {'type': 'integer', 'default': 81},
                 'pixels_y': {'type': 'integer', 'default': 81},
                 'force': {'type': 'boolean', 'default': False, 'description': 'Allow overwriting an existing out_path'},
@@ -454,7 +480,18 @@ TOOLS = [
             'type': 'object',
             'required': ['mode'],
             'properties': {
-                'mode': {'type': 'string', 'enum': ['sequential_superposition', 'export_npz', 'remix_routes', 'ftpsi_spectrum']},
+                'mode': {'type': 'string', 'enum': ['sequential_superposition', 'export_npz', 'remix_routes', 'route_overlap', 'route_evolution', 'ftpsi_spectrum']},
+                'superposition_mode': {'type': 'string', 'enum': ['auto', 'field', 'opl'], 'default': 'auto', 'description': 'Superposition phase engine (auto prefers traced 3D complex vector field when available)'},
+                'aperture_mode': {'type': 'string', 'enum': ['intersection', 'union'], 'default': 'intersection', 'description': 'Evaluate on common pupil intersection or full union receiver window'},
+                'analyzer_angles_deg': {'type': 'array', 'items': {'type': 'number'}, 'description': 'Virtual linear analyzer angles (deg) for route_overlap or field superposition'},
+                'jones_uv': {'type': 'array', 'description': 'Optional launch polarization [[re_u, im_u], [re_v, im_v]] when tracing models on the fly'},
+                'wavelength_index': {'type': 'integer', 'default': 0},
+                'field_index': {
+                    'oneOf': [{'type': 'integer'}, {'type': 'string', 'enum': ['all']}],
+                    'default': 0,
+                    'description': '0-based field/angular-mode index, or "all" to aggregate across all independent modes in route_overlap',
+                },
+                'max_routes': {'type': 'integer', 'default': 16},
                 'input_path': {'type': 'string', 'description': 'Path to .zmx, .ope.json, trace .json, or .npz archive'},
                 'input_paths': {'type': 'array', 'items': {'type': 'string'}, 'description': 'List of >=2 sequential .ope.json / trace .json paths for sequential_superposition'},
                 'configs': {'type': 'array', 'items': {'type': 'integer'}, 'description': '1-based Zemax config indices (defaults to all configs in .zmx)'},
@@ -1190,6 +1227,9 @@ def _tool_add_element(args: dict[str, Any], pol: WorkspacePolicy, ctx: dict[str,
         'reflectance', 'transmittance', 'opening_mm',
         'grooves_mm', 'order', 'groove_angle_deg', 'grating_mode',
         'coherent_grating', 'te_efficiency', 'tm_efficiency', 'te_phase_rad', 'tm_phase_rad',
+        'orders', 'vls_coeffs', 'phase_poly', 'phase_origin_rad', 'scattering_table', 'zones',
+        'jones_kind', 'axis_deg', 'fast_axis_deg', 'retardance_waves', 'retardance_rad',
+        'waveplate_type', 'angle_deg', 'phase_rad', 'jones_matrix', 'reciprocal',
         'pixels_x', 'pixels_y',
     )
     kwargs = {k: args[k] for k in pass_keys if k in args and args[k] is not None}
@@ -1408,7 +1448,8 @@ def _tool_analyze_interferometry(args: dict[str, Any], pol: WorkspacePolicy, ctx
     pass_keys = (
         'configs', 'amplitudes', 'phase_offsets_rad', 'detector_id', 'field_id',
         'wavelength_nm', 'grid_size', 'u_bounds_mm', 'v_bounds_mm', 'remove_mean_tilt',
-        'samples_x', 'coherence', 'include_routes', 'exclude_routes',
+        'samples_x', 'coherence', 'superposition_mode', 'aperture_mode', 'analyzer_angles_deg', 'jones_uv',
+        'include_routes', 'exclude_routes', 'wavelength_index', 'field_index', 'max_routes',
         'route_weights', 'route_phases_rad', 'wavelength_sweep_nm',
         'zero_pad_factor', 'top_peaks', 'engine',
     )
@@ -1425,7 +1466,17 @@ def _tool_analyze_interferometry(args: dict[str, Any], pol: WorkspacePolicy, ctx
     )
 
 
+def _tool_source(args, pol, ctx):
+    from .source_tools import run_files
+    return run_files(pol.resolve_read(args['input_path']), settings=args.get('settings'),
+                     samples_out=pol.resolve_write(args['samples_out']) if args.get('samples_out') else None,
+                     csv_path=pol.resolve_read(args['csv_path']) if args.get('csv_path') else None,
+                     model_out=pol.resolve_write(args['out_path']) if args.get('out_path') else None,
+                     force=_opt_bool(args, 'force', False))
+
+
 _TOOL_HANDLERS = {
+    'ope_source': _tool_source,
     'ope_capabilities': _tool_capabilities,
     'ope_create_from_template': _tool_create_from_template,
     'ope_convert_zmx': _tool_convert_zmx,
@@ -1498,7 +1549,7 @@ def handle_rpc_message(
                 'serverInfo': SERVER_INFO,
                 'instructions': (
                     'Use ope_convert_zmx(direction="inspect_zmx"|"zmx_to_ope"|"zmx_to_nonseq"|"ope_to_zmx") for deterministic Zemax inspection & conversion (never hand-parse .zmx), '
-                    'ope_inspect_system for compact verification_tiers/quality summaries and artifact paths (read report.md or JSONs on demand), '
+                    'ope_source for illumination configuration, measured CSV import and diagnostics, ope_inspect_system for compact verification_tiers/quality summaries and artifact paths (read report.md or JSONs on demand), '
                     'ope_create_from_template for starter benches, ope_add_element (supports coatings/TMM, directional inline monitors, curved coherent gratings) + ope_auto_focus to build/align 3D systems without manual Euler math, '
                     'ope_patch_model for @ID edits/removals/additions (creates new files by default; force=false), ope_check_coherent_convergence for multi-reflection stability, '
                     'and ope_analyze_interferometry for pure post-processing sequential wavefront superposition, .npz archive export, zero-retrace route remix, and FTPSI cavity spectra.'

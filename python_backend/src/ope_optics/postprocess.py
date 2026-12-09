@@ -6,11 +6,12 @@ import numpy as np
 
 
 def _guide_payload():
+    from .mcp_server import TOOLS
     return dict(
         schema='ope-cli-guide-v1',
         conventions=dict(
             authoritative_model='ope-optical-model-v1 (also accepts ope-optical-project-v1 using active_model_id)',
-            units=dict(length='mm', wavelength='nm', spectral_width_and_scan='pm', rotation_deg='deg (active Rz @ Ry @ Rx)', divergence='mrad (full angle)'),
+            units=dict(length='mm', wavelength='nm', spectral_width_and_scan='pm', rotation_deg='deg (active Rz @ Ry @ Rx)', divergence='mrad, legacy full angle or illumination.extended.width'),
             aperture_difference='OPE aperture width_mm/height_mm are FULL dimensions (circle diameter), NOT Zemax semi-diameters',
             signed_distance='Prescription spacing T is signed projection onto surface normal (not OPL); set interaction.virtual_propagation=true when stepping virtually backwards to a refracting/reflecting/detector surface',
         ),
@@ -25,7 +26,7 @@ def _guide_payload():
             '7. Post-process interferometry (multi-config superposition, .npz archive, route remix, FTPSI): optics.cmd interferometry cavity.zmx --mode sequential_superposition --configs 1,2,3 --out-plot fringes.png --force',
             '8. Extract metrics without custom parsing: optics.cmd postprocess out_trace/result.json --format markdown',
             '9. Headless plot rendering (any JSON): optics.cmd render out_trace/result.json --out dashboard.png --force',
-            '10. Native STDIO MCP server for AI clients (13 tools, workspace sandbox): optics-mcp.cmd --workdir <dir> (or python -m ope_optics.mcp_server)',
+            f'10. Native STDIO MCP server for AI clients ({len(TOOLS)} tools, workspace sandbox): optics-mcp.cmd --workdir <dir> (or python -m ope_optics.mcp_server)',
         ],
         zemax_workflow=[
             '1. Read-only ZMX inspection (configs, MCE operands, glasses, ignored rows): optics.cmd exchange inspect-zmx multi.zmx',
@@ -37,6 +38,7 @@ def _guide_payload():
             '7. Compare OPE vs OpticStudio ray-by-ray (when ZOS-API is installed): optics.cmd exchange compare sys.zmx --wave 1 --grid 9 --out cmp.json --force',
         ],
         cli_tips=[
+            'Extended sources: optics.cmd schema source or MCP ope_source. See docs/EXTENDED_SOURCES.md. Use --model-out for a portable model and --out for diagnostics.',
             'All file-taking commands accept the input path EITHER positionally (`trace model.json`) OR via `--input model.json`.',
             'On Windows PowerShell / cmd.exe, prefer native flags (`--coherence field_trace`) or `--options-file opts.json` instead of nested escaped JSON in `--options`.',
             'Avoid flooding LLM context with large stdout JSON: pass `--out <file>` / `--out-dir <dir>`, or pass `--compact` / `--max-stdout-kb 32` on `trace`, `geometry`, `inspect`, `performance`, and `capabilities`.',
@@ -365,6 +367,33 @@ def postprocess_result(raw, *, detector=None, field=None, wavelength_nm=None, su
     raise ValueError('Unsupported result schema for postprocess: ' + str(schema))
 
 
+def _append_polarization_markdown(lines, entries):
+    """Render a compact Markdown Stokes/DoP/virtual-analyzer table when polarization data is present."""
+    valid_rows = [row for row in entries if isinstance(row.get('polarization'), dict) and row['polarization'].get('aperture_dop') is not None]
+    if not valid_rows:
+        return
+    lines.extend([
+        '',
+        '## Polarization / Stokes Summary',
+        '| Detector | Wave nm | Normalized (s1, s2, s3) | Aperture DoP | Pixel DoP | psi deg | chi deg | Max Analyzer Vis |',
+        '|---|---:|---|---:|---:|---:|---:|---:|',
+    ])
+    for row in valid_rows:
+        pol = row['polarization']
+        ns = pol.get('normalized_stokes') or [0.0, 0.0, 0.0]
+        ns_str = f"({ns[0]:+.4f}, {ns[1]:+.4f}, {ns[2]:+.4f})"
+        psi_str = '—' if pol.get('orientation_deg') is None else f"{pol['orientation_deg']:+.2f}"
+        chi_str = '—' if pol.get('ellipticity_deg') is None else f"{pol['ellipticity_deg']:+.2f}"
+        av = pol.get('analyzer_visibility') or {}
+        av_max = av.get('max')
+        av_str = '—' if av_max is None else f"{av_max:.4f} (@{av.get('best_angle_deg', 0):.0f}°)"
+        wave_s = 'poly' if row.get('wavelength_nm') is None else f"{row['wavelength_nm']:g}"
+        lines.append(
+            f"| {row.get('detector_id', '—')} | {wave_s} | {ns_str} | {pol['aperture_dop']:.4f} | "
+            f"{pol['mean_pixel_dop']:.4f} | {psi_str} | {chi_str} | {av_str} |"
+        )
+
+
 def format_markdown(summary):
     src = summary.get('source_schema') or summary.get('schema')
     lines = [f"# OPE Postprocess Summary (`{src}`)", '']
@@ -406,6 +435,7 @@ def format_markdown(summary):
                     ch_ops.append((x['detector_id'], x['wavelength_nm'], op))
             if audit_warnings:
                 lines.extend(['', *audit_warnings])
+            _append_polarization_markdown(lines, summary['interference'])
             if ch_ops:
                 lines.extend(['', '## Field-Tracing Channel Resolver', '| Detector | Wave nm | Field | Operator | Power | Fresnel N | Max Inc deg | Maslov | Route |', '|---|---:|---|---|---:|---:|---:|---:|---|'])
                 for det_id, wv, op in ch_ops:
@@ -496,9 +526,147 @@ def format_markdown(summary):
             pvis = '—' if p['michelson_visibility'] is None else f"{p['michelson_visibility']:.5f}"
             ppitch = '—' if not p['carrier_detected'] else f"{p['fringe_pitch_mm']:.5f}"
             lines.extend(['', f"- **Polychromatic Combined**: power={p['coherent_total_power']:.6g}, visibility={pvis}, pitch_mm={ppitch}"])
+        pol_entries = [dict(w, detector_id=summary['detector_id']) for w in summary['wavelength_analyses']]
+        if summary.get('polychromatic_summary'):
+            pol_entries.append(dict(summary['polychromatic_summary'], detector_id=summary['detector_id'], wavelength_nm=None))
+        _append_polarization_markdown(lines, pol_entries)
     else:
         lines.append('```json\n' + json.dumps(summary, ensure_ascii=False, indent=2) + '\n```')
     return '\n'.join(lines) + '\n'
+
+
+def _local_transverse_frame(direction):
+    """Build deterministic right-handed orthonormal frame (u_hat, v_hat, k_hat) around ray direction k_hat."""
+    k = np.asarray(direction, dtype=np.float64)
+    kn = float(np.linalg.norm(k))
+    k = k / max(kn, 1e-30)
+    ref = np.array([1.0, 0.0, 0.0]) if abs(k[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    u = ref - float(ref @ k) * k
+    u /= max(float(np.linalg.norm(u)), 1e-30)
+    v = np.cross(k, u)
+    return np.column_stack((u, v, k))
+
+
+def inspect_route_evolution(doc, *, detector_id=None, field_id=None, wavelength_nm=None, top=10):
+    """Extract step-by-step physical state evolution along each detected optical route.
+
+    For every top route (selecting the pupil-center or highest-weight representative ray), reports at every surface:
+    position, incoming/outgoing direction, deflection angle, OPL & delta_OPL, weight & relative transmission,
+    complex field phase & delta_phase, and local transverse polarization ellipse (s1, s2, s3, psi_deg, chi_deg, dop).
+    """
+    import math
+    from .polarization import stokes_from_field, stokes_to_ellipse
+
+    paths = doc.get('paths') or []
+    if not paths:
+        raise ValueError('inspect_route_evolution requires trace paths (run trace with detail="full" or "display")')
+
+    groups = {}
+    for p in paths:
+        if field_id is not None and p.get('field_id') != field_id:
+            continue
+        if wavelength_nm is not None and abs(float(p.get('wavelength_nm', 0.0)) - float(wavelength_nm)) > 1e-6:
+            continue
+        evs = [e for e in (p.get('events') or []) if e.get('accepted', True)]
+        if not evs:
+            continue
+        det_evs = [e for e in evs if e.get('interaction') == 'detector']
+        if detector_id is not None and not any(e.get('surface_id') == detector_id or e.get('element_id') == detector_id for e in det_evs):
+            continue
+        sig = tuple((e['surface_id'], e['interaction']) for e in evs)
+        row = groups.setdefault(sig, dict(weight=0.0, count=0, paths=[]))
+        row['weight'] += float(p.get('weight', 0.0))
+        row['count'] += 1
+        row['paths'].append(p)
+
+    ordered = sorted(groups.items(), key=lambda kv: (-kv[1]['weight'], -kv[1]['count']))[:max(1, int(top))]
+    routes_out = []
+    for r_idx, (sig, info) in enumerate(ordered, 1):
+        # Pick representative ray: prefer highest-weight ray closest to median source_id (pupil center)
+        s_ids = sorted(int(p.get('source_id', 0)) for p in info['paths'])
+        med_sid = s_ids[len(s_ids) // 2]
+        rep = min(info['paths'], key=lambda p: (abs(int(p.get('source_id', 0)) - med_sid), -float(p.get('weight', 0.0))))
+        evs = [e for e in (rep.get('events') or []) if e.get('accepted', True)]
+        steps = []
+        prev_opl = 0.0
+        prev_w = float(rep.get('input_weight', rep.get('weight', 1.0)) or 1.0)
+        prev_vec = None
+        for step_i, ev in enumerate(evs):
+            k_in = np.asarray(ev['direction_in'], dtype=np.float64)
+            k_out = np.asarray(ev['direction_out'], dtype=np.float64)
+            cos_def = float(np.clip(np.dot(k_in, k_out) / max(1e-30, float(np.linalg.norm(k_in) * np.linalg.norm(k_out))), -1.0, 1.0))
+            deflection_deg = float(math.degrees(math.acos(cos_def)))
+            opl_cur = ev.get('opl_mm')
+            d_opl = (float(opl_cur) - prev_opl) if opl_cur is not None else None
+            if opl_cur is not None:
+                prev_opl = float(opl_cur)
+            w_cur = float(ev.get('weight', 0.0))
+            rel_t = (w_cur / prev_w) if prev_w > 1e-30 else None
+            prev_w = w_cur
+
+            pol_info = None
+            phase_rad = None
+            d_phase_rad = None
+            f_obj = ev.get('field')
+            if isinstance(f_obj, dict) and f_obj.get('re') is not None and f_obj.get('im') is not None:
+                vec = np.asarray(f_obj['re'], dtype=np.float64) + 1j * np.asarray(f_obj['im'], dtype=np.float64)
+                frame_k = _local_transverse_frame(k_out)
+                st = stokes_from_field(vec, detector_frame=frame_k)
+                ell = stokes_to_ellipse(st)
+                pol_info = dict(
+                    normalized_stokes=[float(ell['s1']), float(ell['s2']), float(ell['s3'])],
+                    orientation_deg=float(ell['psi_deg']),
+                    ellipticity_deg=float(ell['chi_deg']),
+                    dop=float(ell['dop']),
+                )
+                # Dominant component phase and complex overlap phase increment relative to previous station
+                e_loc = vec @ frame_k
+                dom_i = 0 if abs(e_loc[0]) >= abs(e_loc[1]) else 1
+                if abs(e_loc[dom_i]) > 1e-30:
+                    phase_rad = float(math.atan2(e_loc[dom_i].imag, e_loc[dom_i].real))
+                if prev_vec is not None:
+                    ov = complex(np.vdot(prev_vec, vec))
+                    if abs(ov) > 1e-30:
+                        d_phase_rad = float(math.atan2(ov.imag, ov.real))
+                prev_vec = vec
+
+            steps.append(dict(
+                step=step_i + 1,
+                surface_id=ev['surface_id'],
+                element_id=ev.get('element_id', ev['surface_id']),
+                interaction=ev['interaction'],
+                position_mm=ev['position_mm'],
+                direction_in=ev['direction_in'],
+                direction_out=ev['direction_out'],
+                deflection_deg=deflection_deg,
+                index_before=ev.get('index_before'),
+                index_after=ev.get('index_after'),
+                opl_mm=opl_cur,
+                delta_opl_mm=d_opl,
+                weight=w_cur,
+                relative_transmission=rel_t,
+                field_available=f_obj is not None,
+                phase_rad=phase_rad,
+                delta_phase_rad=d_phase_rad,
+                polarization=pol_info,
+            ))
+
+        routes_out.append(dict(
+            route_index=r_idx,
+            route_label=' -> '.join(f'{s}:{a}' for s, a in sig),
+            count=info['count'],
+            weight=info['weight'],
+            representative_ray_id=rep.get('id'),
+            wavelength_nm=float(rep.get('wavelength_nm', 0.0)),
+            field_id=rep.get('field_id', 'field_0'),
+            steps=steps,
+        ))
+
+    return dict(
+        schema='ope-route-evolution-v1',
+        route_count=len(routes_out),
+        routes=routes_out,
+    )
 
 
 def format_csv(summary):

@@ -11,8 +11,42 @@ import math
 from pathlib import Path
 import numpy as np
 
+from .polarization import (
+    stokes_from_field,
+    stokes_to_ellipse,
+    summarize_stokes,
+    virtual_analyzer,
+)
+from .sequential_superposition import (
+    _detect_opl_only_risks,
+    _extract_detector_frame,
+    _interpolate_carrier_stripped_vector_field,
+    combine_sequential_wavefronts,
+)
+
 
 SCHEMA = 'ope-interference-archive-v1'
+
+
+def _check_mode_quadrature(waves):
+    """v1 stores one common base quadrature and one common edge quadrature."""
+    methods=set()
+    weights=set()
+    for wave in waves:
+        name = ('quad' if wave.get('wave_quad_routes') else
+                'grad' if wave.get('wave_grad_routes') else None)
+        methods.add(name)
+        qw=wave.get('quad_weights')
+        if qw is not None:
+            weights.add(tuple(qw))
+        if name=='quad' and any(len(v)!=len(qw) for v in wave['wave_quad_routes'].values()):
+            raise ValueError('Angular modes used different pixel quadratures. Export individual modes separately.')
+        edge=wave.get('edge_quad_weights')
+        if any(edge is None or e.shape[0]!=len(edge)
+               for _,e in (wave.get('wave_edge_quad_routes') or {}).values()):
+            raise ValueError('Angular modes used different edge quadratures. Export individual modes separately.')
+    if len(methods)!=1 or None in methods or len(weights)!=1:
+        raise ValueError('Angular-mode archive requires common resolved pixel quadrature; export individual modes separately.')
 
 
 def build_npz_bytes(raw_archive, detector_id=None, metadata=None):
@@ -28,6 +62,9 @@ def build_npz_bytes(raw_archive, detector_id=None, metadata=None):
     v_mm = np.asarray(entry['v_mm'], dtype=np.float64)
     wavelengths = np.asarray([w['wavelength_nm'] for w in waves_data], dtype=np.float64)
 
+    if entry.get('source_modes'):
+        _check_mode_quadrature(waves_data)
+
     all_fields = []
     all_routes = []
     for w in waves_data:
@@ -40,17 +77,31 @@ def build_npz_bytes(raw_archive, detector_id=None, metadata=None):
 
     ny, nx = len(v_mm), len(u_mm)
     nw, nf, nr = len(wavelengths), len(all_fields), len(all_routes)
+    det_frame = np.asarray(entry['camera'].frame, dtype=np.float64) if entry.get('camera') is not None else np.eye(3, dtype=np.float64)
     pixel_power = np.zeros((nw, ny, nx), dtype=np.float64)
     incoherent_power = np.zeros((nw, ny, nx), dtype=np.float64)
+    stokes = np.zeros((nw, ny, nx, 4), dtype=np.float64)
+    has_stokes = all(w.get('stokes') is not None for w in waves_data) and nw > 0
     valid_pixels = np.zeros((nw, ny, nx), dtype=bool)
     interior_pixels = np.zeros((nw, ny, nx), dtype=bool)
     route_fields = np.zeros((nw, nf, nr, ny, nx, 3), dtype=np.complex128)
     route_valid = np.zeros((nw, nf, nr, ny, nx), dtype=bool)
     has_quad = all(bool(w.get('wave_quad_routes')) for w in waves_data) and nw > 0
     has_grad = (not has_quad) and all(bool(w.get('wave_grad_routes')) for w in waves_data) and nw > 0
-    route_quad_fields = np.zeros((nw, nf, nr, 9, ny, nx, 3), dtype=np.complex128) if has_quad else None
+    n_quad_nodes = 0
+    if has_quad:
+        for w in waves_data:
+            sample_q = next(iter(w['wave_quad_routes'].values()))
+            n_q_w = int(sample_q.shape[0])
+            if n_quad_nodes == 0:
+                n_quad_nodes = n_q_w
+            elif n_quad_nodes != n_q_w:
+                has_quad = False
+                break
+    route_quad_fields = np.zeros((nw, nf, nr, n_quad_nodes, ny, nx, 3), dtype=np.complex128) if has_quad else None
     route_gradients = np.zeros((nw, nf, nr, ny, nx, 2), dtype=np.float64) if has_grad else None
     quad_weights = None
+    edge_quad_weights = None
     quad_offsets_uv = None
 
     f_idx = {f: i for i, f in enumerate(all_fields)}
@@ -58,10 +109,14 @@ def build_npz_bytes(raw_archive, detector_id=None, metadata=None):
     for wi, w in enumerate(waves_data):
         pixel_power[wi] = w['pixel_power']
         incoherent_power[wi] = w['incoherent_power']
+        if has_stokes:
+            stokes[wi] = w['stokes']
         valid_pixels[wi] = w['valid_pixels']
         interior_pixels[wi] = w['interior_pixels']
         if w.get('quad_weights') is not None:
             quad_weights = np.asarray(w['quad_weights'], dtype=np.float64)
+        if w.get('edge_quad_weights') is not None:
+            edge_quad_weights = np.asarray(w['edge_quad_weights'], dtype=np.float64)
         if w.get('quad_offsets_uv') is not None:
             quad_offsets_uv = np.asarray(w['quad_offsets_uv'], dtype=np.float64)
         for (fid, rlabel), (efield, vmask) in w['wave_routes'].items():
@@ -76,62 +131,89 @@ def build_npz_bytes(raw_archive, detector_id=None, metadata=None):
 
     edge_pixel_yx = None
     edge_quad_fields = None
-    if has_grad and quad_offsets_uv is not None:
+    if has_quad or has_grad:
         edge_set = set()
+        n_eq_nodes = 0
         for w in waves_data:
             weq = w.get('wave_edge_quad_routes') or {}
-            for _key, (eyx, _eqf) in weq.items():
+            for _key, (eyx, eqf) in weq.items():
                 if eyx is not None and len(eyx) > 0:
+                    if n_eq_nodes == 0:
+                        n_eq_nodes = int(eqf.shape[0])
                     for py, px in eyx.tolist():
                         edge_set.add((int(py), int(px)))
-        if edge_set:
+        if edge_set and n_eq_nodes > 0:
             edge_list = sorted(edge_set)
             edge_pos = {pt: k for k, pt in enumerate(edge_list)}
             edge_pixel_yx = np.asarray(edge_list, dtype=np.int32)
             ey_arr = edge_pixel_yx[:, 0]
             ex_arr = edge_pixel_yx[:, 1]
             k_edge = len(edge_list)
-            edge_quad_fields = np.zeros((nw, nf, nr, 9, k_edge, 3), dtype=np.complex128)
-            # Pre-fill interior fields at union edge pixels from exact pixel-center + phase-gradient extrapolation
+            edge_active = np.zeros((nw, nf, k_edge), dtype=bool)
+            edge_quad_fields = np.zeros((nw, nf, nr, n_eq_nodes, k_edge, 3), dtype=np.complex128)
+            # Pre-fill interior routes at union edge pixels cleanly (exact phase-gradient when 9-node, else pixel-center)
             ef_e0 = route_fields[:, :, :, ey_arr, ex_arr, :]   # (nw, nf, nr, k_edge, 3)
-            gr_e0 = route_gradients[:, :, :, ey_arr, ex_arr, :]  # (nw, nf, nr, k_edge, 2)
-            for q_i in range(len(quad_offsets_uv)):
-                ph_e = gr_e0[..., 0] * quad_offsets_uv[q_i, 0] + gr_e0[..., 1] * quad_offsets_uv[q_i, 1]
-                edge_quad_fields[:, :, :, q_i, :, :] = ef_e0 * np.exp(1j * ph_e)[..., None]
-            # Overwrite with exact captured 9-node quadrature on every partially illuminated boundary pixel
+            if has_grad and quad_offsets_uv is not None and len(quad_offsets_uv) == n_eq_nodes:
+                gr_e0 = route_gradients[:, :, :, ey_arr, ex_arr, :]  # (nw, nf, nr, k_edge, 2)
+                for q_i in range(n_eq_nodes):
+                    ph_e = gr_e0[..., 0] * quad_offsets_uv[q_i, 0] + gr_e0[..., 1] * quad_offsets_uv[q_i, 1]
+                    edge_quad_fields[:, :, :, q_i, :, :] = ef_e0 * np.exp(1j * ph_e)[..., None]
+            else:
+                edge_quad_fields[:, :, :, :, :, :] = ef_e0[:, :, :, None, :, :]
+            # Overwrite with exact captured sub-pixel quadrature on every partially illuminated boundary pixel
             for wi, w in enumerate(waves_data):
                 weq = w.get('wave_edge_quad_routes') or {}
                 for (fid, rlabel), (eyx, eqf) in weq.items():
-                    if eyx is None or len(eyx) == 0:
+                    if eyx is None or len(eyx) == 0 or int(eqf.shape[0]) != n_eq_nodes:
                         continue
                     fi = f_idx[fid]
                     ri = r_idx[rlabel]
                     k_idx = np.asarray([edge_pos[(int(py), int(px))] for py, px in eyx.tolist()], dtype=np.intp)
+                    edge_active[wi, fi, k_idx] = True
                     edge_quad_fields[wi, fi, ri][:, k_idx, :] = eqf
+            if edge_quad_weights is None or len(edge_quad_weights) != n_eq_nodes:
+                if quad_weights is not None and len(quad_weights) == n_eq_nodes:
+                    edge_quad_weights = quad_weights.copy()
+                else:
+                    edge_quad_weights = np.full(n_eq_nodes, 1.0 / n_eq_nodes, dtype=np.float64)
 
-    quad_mode = 'exact_gauss_3x3' if has_quad else (
-        'gradient_gauss_3x3_edge_exact' if (has_grad and edge_pixel_yx is not None) else (
-            'gradient_gauss_3x3' if has_grad else 'pixel_center'
+    if has_quad:
+        is_gauss_9 = (
+            n_quad_nodes == 9
+            and quad_weights is not None
+            and len(quad_weights) == 9
+            and abs(float(quad_weights[0]) - (25.0 / 324.0)) < 1e-6
         )
-    )
+        quad_mode = 'exact_gauss_3x3' if is_gauss_9 else 'exact_subpixel_quad'
+    elif has_grad and edge_pixel_yx is not None:
+        quad_mode = 'gradient_gauss_3x3_edge_exact'
+    elif has_grad:
+        quad_mode = 'gradient_gauss_3x3'
+    else:
+        quad_mode = 'pixel_center'
     meta = dict(
         schema=SCHEMA,
         detector_id=chosen,
         pixels_xy=[int(nx), int(ny)],
         field_ids=all_fields,
+        **({'source_modes': [entry['source_modes'][fid] for fid in all_fields]} if entry.get('source_modes') else {}),
         route_labels=all_routes,
         wavelengths_nm=wavelengths.tolist(),
         quadrature_mode=quad_mode,
-        **({'edge_quad_pixels': int(len(edge_pixel_yx))} if edge_pixel_yx is not None else {}),
+        **({'edge_quad_pixels': int(len(edge_pixel_yx)), 'edge_quad_nodes': int(edge_quad_fields.shape[3])} if edge_pixel_yx is not None and edge_quad_fields is not None else {}),
         **(metadata or {}),
     )
+    if not has_stokes and nw > 0:
+        stokes = stokes_from_field(route_fields.sum(axis=2), detector_frame=det_frame).sum(axis=1)
     payload = dict(
         metadata_json=np.array(json.dumps(meta, ensure_ascii=False)),
         u_mm=u_mm,
         v_mm=v_mm,
         wavelengths_nm=wavelengths,
+        detector_frame=det_frame,
         pixel_power=pixel_power,
         incoherent_power=incoherent_power,
+        stokes=stokes,
         valid_pixels=valid_pixels,
         interior_pixels=interior_pixels,
         route_fields=route_fields,
@@ -147,9 +229,12 @@ def build_npz_bytes(raw_archive, detector_id=None, metadata=None):
             payload['quad_weights'] = quad_weights
         if quad_offsets_uv is not None:
             payload['quad_offsets_uv'] = quad_offsets_uv
-        if edge_pixel_yx is not None and edge_quad_fields is not None:
-            payload['edge_pixel_yx'] = edge_pixel_yx
-            payload['edge_quad_fields'] = edge_quad_fields
+    if edge_pixel_yx is not None and edge_quad_fields is not None:
+        payload['edge_active'] = edge_active
+        payload['edge_pixel_yx'] = edge_pixel_yx
+        payload['edge_quad_fields'] = edge_quad_fields
+        if edge_quad_weights is not None:
+            payload['edge_quad_weights'] = edge_quad_weights
     buf = io.BytesIO()
     np.savez_compressed(buf, **payload)
     return buf.getvalue()
@@ -205,17 +290,373 @@ def load_interference_npz(source):
             route_fields=z['route_fields'].copy(),
             route_valid=z['route_valid'].copy(),
         )
-        for opt_key in ('route_quad_fields', 'route_gradients', 'quad_weights', 'quad_offsets_uv', 'edge_pixel_yx', 'edge_quad_fields'):
+        for opt_key in (
+            'detector_frame', 'stokes', 'route_quad_fields', 'route_gradients',
+            'quad_weights', 'quad_offsets_uv', 'edge_pixel_yx', 'edge_active', 'edge_quad_fields', 'edge_quad_weights',
+        ):
             if opt_key in z.files:
                 out[opt_key] = z[opt_key].copy()
         return out
 
 
+def _archive_quadrature_info(archive) -> tuple[str, np.ndarray, np.ndarray | None, np.ndarray | None]:
+    """Single source of truth identifying archive quadrature mode, base weights, edge coordinates, and edge weights."""
+    has_edge = (
+        'edge_pixel_yx' in archive
+        and 'edge_quad_fields' in archive
+        and len(archive['edge_pixel_yx']) > 0
+    )
+    eyx = np.asarray(archive['edge_pixel_yx'], dtype=np.intp) if has_edge else None
+
+    if 'route_quad_fields' in archive and 'quad_weights' in archive:
+        qw = np.asarray(archive['quad_weights'], dtype=np.float64)
+        meta_qm = (archive.get('metadata') or {}).get('quadrature_mode')
+        is_gauss_9 = (len(qw) == 9 and abs(float(qw[0]) - (25.0 / 324.0)) < 1e-6)
+        q_mode = meta_qm if meta_qm in ('exact_gauss_3x3', 'exact_subpixel_quad') else ('exact_gauss_3x3' if is_gauss_9 else 'exact_subpixel_quad')
+    elif 'route_gradients' in archive and 'quad_offsets_uv' in archive and 'quad_weights' in archive:
+        qw = np.asarray(archive['quad_weights'], dtype=np.float64)
+        q_mode = 'gradient_gauss_3x3_edge_exact' if has_edge else 'gradient_gauss_3x3'
+    else:
+        qw = np.asarray([1.0], dtype=np.float64)
+        q_mode = 'pixel_center'
+
+    ew = None
+    if has_edge:
+        if 'edge_quad_weights' in archive and archive['edge_quad_weights'] is not None:
+            ew = np.asarray(archive['edge_quad_weights'], dtype=np.float64)
+        else:
+            n_eq = int(archive['edge_quad_fields'].shape[3])
+            ew = qw if len(qw) == n_eq else np.full(n_eq, 1.0 / n_eq, dtype=np.float64)
+    return q_mode, qw, eyx, ew
+
+
+def _iter_base_quad_nodes(archive, wi: int, fi: int, route_idx: np.ndarray, factors: np.ndarray, qw: np.ndarray):
+    """Yield `(weight_q, ef_q)` of shape `(n_sel, ny, nx, 3)` for every base pixel quadrature node."""
+    if 'route_quad_fields' in archive and 'quad_weights' in archive:
+        rqf = archive['route_quad_fields'][wi, fi, route_idx]  # (R, Q, ny, nx, 3)
+        for q_i in range(len(qw)):
+            yield float(qw[q_i]), rqf[:, q_i] * factors[:, None, None, None]
+    elif 'route_gradients' in archive and 'quad_offsets_uv' in archive and 'quad_weights' in archive:
+        ef0 = archive['route_fields'][wi, fi, route_idx] * factors[:, None, None, None]  # (R, ny, nx, 3)
+        grads = archive['route_gradients'][wi, fi, route_idx]  # (R, ny, nx, 2)
+        q_off = np.asarray(archive['quad_offsets_uv'], dtype=np.float64)
+        for q_i in range(len(qw)):
+            ph = grads[..., 0] * q_off[q_i, 0] + grads[..., 1] * q_off[q_i, 1]
+            yield float(qw[q_i]), ef0 * np.exp(1j * ph)[..., None]
+    else:
+        yield 1.0, archive['route_fields'][wi, fi, route_idx] * factors[:, None, None, None]
+
+
+def archive_stokes(archive) -> np.ndarray:
+    """Return detector-local Stokes tensor (nw, ny, nx, 4) from an archive, computing via unified quadrature if absent."""
+    if 'stokes' in archive and archive['stokes'] is not None:
+        return np.asarray(archive['stokes'], dtype=np.float64)
+    return remix_routes(archive)['stokes']
+
+
+def apply_virtual_analyzer(archive, angle_deg: float, *, wavelength_index: int = 0) -> dict:
+    """Apply an ideal linear analyzer at `angle_deg` (from detector +u toward +v) to an archive without re-tracing."""
+    st_all = archive_stokes(archive)
+    st_w = st_all[int(wavelength_index)]
+    intensity = virtual_analyzer(st_w, angle_deg)
+    stats = analyze_interferogram(
+        intensity,
+        valid_mask=archive['valid_pixels'][int(wavelength_index)],
+        u_mm=archive['u_mm'],
+        v_mm=archive['v_mm'],
+        interior_mask=archive['interior_pixels'][int(wavelength_index)],
+    )
+    return dict(
+        angle_deg=float(angle_deg),
+        wavelength_nm=float(archive['wavelengths_nm'][int(wavelength_index)]),
+        pixel_power=intensity,
+        **stats,
+    )
+
+
+def analyze_polarization(archive, *, wavelength_index: int = 0) -> dict:
+    """Extract 2D Stokes/ellipse maps (S0..S3, s1..s3, dop, psi_deg, chi_deg) and compact summary for an archive."""
+    wi = int(wavelength_index)
+    st_w = archive_stokes(archive)[wi]
+    maps = stokes_to_ellipse(st_w)
+    summary = summarize_stokes(
+        st_w,
+        mask=archive['valid_pixels'][wi],
+        interior_mask=archive['interior_pixels'][wi],
+    )
+    return dict(wavelength_nm=float(archive['wavelengths_nm'][wi]), summary=summary, **maps)
+
+
+def analyze_route_overlap(
+    archive,
+    *,
+    include_routes=None,
+    exclude_routes=None,
+    wavelength_index: int = 0,
+    field_index: int | str = 0,
+    analyzer_angles_deg=None,
+) -> dict:
+    """Compute multi-route complex overlap Gram matrix Gamma_ij, mismatch breakdown, and virtual analyzer readouts
+    directly on a saved .npz complex-field archive using the exact same sub-pixel quadrature measure as live
+    detector integration and `remix_routes`.
+
+    Pass `field_index='all'` (or `None`) to aggregate incoherently across all independent fields/angular modes
+    while preserving full coherent superposition within each mode (matching `remix_routes` and `virtual_analyzer`).
+    """
+    wi = int(wavelength_index)
+    nf = int(archive['route_fields'].shape[1])
+    agg_all = (field_index is None) or (isinstance(field_index, str) and field_index.strip().lower() == 'all')
+    if agg_all:
+        field_indices = list(range(nf))
+        field_label = 'all'
+    else:
+        fi_single = int(field_index)
+        if not (0 <= fi_single < nf):
+            raise ValueError(f'field_index {fi_single} out of range [0, {nf - 1}]')
+        field_indices = [fi_single]
+        field_label = archive['metadata']['field_ids'][fi_single]
+
+    labels = list(archive['metadata']['route_labels'])
+    sel_indices = []
+    sel_labels = []
+    for ri, lbl in enumerate(labels):
+        keep = True
+        if include_routes is not None:
+            keep = any((ri == k if isinstance(k, int) else str(k) in lbl) for k in include_routes)
+        if keep and exclude_routes is not None:
+            if any((ri == k if isinstance(k, int) else str(k) in lbl) for k in exclude_routes):
+                keep = False
+        if keep:
+            sel_indices.append(ri)
+            sel_labels.append(lbl)
+
+    q_mode, qw, eyx, ew = _archive_quadrature_info(archive)
+    det_frame = archive.get('detector_frame')
+    u_ax = np.asarray(archive['u_mm'], dtype=np.float64)
+    v_ax = np.asarray(archive['v_mm'], dtype=np.float64)
+    ny, nx = len(v_ax), len(u_ax)
+    uu, vv = np.meshgrid(u_ax, v_ax)
+    n_arms = len(sel_indices)
+    if n_arms == 0:
+        empty_res = dict(
+            wavelength_nm=float(archive['wavelengths_nm'][wi]),
+            field_id=field_label,
+            selected_routes=[],
+            quadrature_mode=q_mode,
+            arms=[],
+            pairs=[],
+            self_power_sum=0.0,
+            interference_power=0.0,
+            total_power=0.0,
+            analyzers=[] if analyzer_angles_deg is not None else None,
+        )
+        if agg_all:
+            empty_res['modes_aggregated'] = len(field_indices)
+        return empty_res
+
+    sel_arr = np.asarray(sel_indices, dtype=np.intp)
+    ones_fac = np.ones(n_arms, dtype=np.complex128)
+
+    # Accumulate per-arm pixel power & Stokes maps, pairwise Gram/spatial/pol overlaps, total coherent power,
+    # and optional analyzer readouts on the EXACT same (interior + edge) sub-pixel quadrature nodes.
+    arm_p_map = np.zeros((n_arms, ny, nx), dtype=np.float64)
+    arm_st_map = np.zeros((n_arms, ny, nx, 4), dtype=np.float64)
+    arm_active_px = np.zeros((n_arms, ny, nx), dtype=bool)
+    gamma_mat = np.zeros((n_arms, n_arms), dtype=np.complex128)
+    spatial_mat = np.zeros((n_arms, n_arms), dtype=np.float64)
+    pol_mat = np.zeros((n_arms, n_arms), dtype=np.float64)
+    total_power = 0.0
+
+    frame_mat = np.eye(3, dtype=np.float64) if det_frame is None else np.asarray(det_frame, dtype=np.float64)
+    u_hat, v_hat = frame_mat[:, 0], frame_mat[:, 1]
+    an_angles = [float(a) for a in analyzer_angles_deg] if analyzer_angles_deg is not None else None
+    an_phats = [math.cos(math.radians(a)) * u_hat + math.sin(math.radians(a)) * v_hat for a in an_angles] if an_angles is not None else []
+    n_an = len(an_phats)
+    an_arm_p = np.zeros((n_an, n_arms), dtype=np.float64)
+    an_tot_p = np.zeros(n_an, dtype=np.float64)
+    an_gamma = np.zeros((n_an, n_arms, n_arms), dtype=np.complex128)
+
+    for fi in field_indices:
+        interior_px = np.ones((ny, nx), dtype=bool)
+        edge_active = slice(None)
+        has_edge = False
+        ey = ex = None
+        if eyx is not None and ew is not None:
+            if 'edge_active' in archive:
+                edge_active = archive['edge_active'][wi, fi]
+                has_edge = bool(np.any(edge_active))
+            else:
+                has_edge = len(eyx) > 0
+            if has_edge:
+                ey, ex = eyx[edge_active].T
+                interior_px[ey, ex] = False
+
+        def _accum_node(ef_r: np.ndarray, w_q: float, *, is_edge: bool):
+            nonlocal total_power
+            if not is_edge:
+                ef_use = ef_r[:, interior_px, :]
+                p_r_full = np.sum(ef_r.real ** 2 + ef_r.imag ** 2, axis=-1)
+                arm_p_map[:, interior_px] += w_q * p_r_full[:, interior_px]
+                arm_active_px[:, interior_px] |= (p_r_full[:, interior_px] > 0.0)
+                st_r = stokes_from_field(ef_use, detector_frame=det_frame)
+                arm_st_map[:, interior_px, :] += w_q * st_r
+            else:
+                ef_use = ef_r
+                p_e = np.sum(ef_use.real ** 2 + ef_use.imag ** 2, axis=-1)
+                arm_p_map[:, ey, ex] += w_q * p_e
+                arm_active_px[:, ey, ex] |= (p_e > 0.0)
+                st_e = stokes_from_field(ef_use, detector_frame=det_frame)
+                arm_st_map[:, ey, ex, :] += w_q * st_e
+
+            if ef_use.shape[1] == 0:
+                return
+            e_tot = ef_use.sum(axis=0)
+            total_power += w_q * float(np.sum(e_tot.real ** 2 + e_tot.imag ** 2))
+            norms = np.sqrt(np.sum(ef_use.real ** 2 + ef_use.imag ** 2, axis=-1))
+            for i in range(n_arms):
+                ei = ef_use[i]
+                ni = norms[i]
+                for j in range(i + 1, n_arms):
+                    dot_ij = np.sum(ei * np.conj(ef_use[j]), axis=-1)
+                    gamma_mat[i, j] += w_q * complex(np.sum(dot_ij))
+                    spatial_mat[i, j] += w_q * float(np.sum(ni * norms[j]))
+                    pol_mat[i, j] += w_q * float(np.sum(np.abs(dot_ij)))
+            for ai, p_hat in enumerate(an_phats):
+                proj = np.sum(ef_use * p_hat[None, None, :], axis=-1)
+                an_arm_p[ai] += w_q * np.sum(proj.real ** 2 + proj.imag ** 2, axis=-1)
+                u_tot = proj.sum(axis=0)
+                an_tot_p[ai] += w_q * float(np.sum(u_tot.real ** 2 + u_tot.imag ** 2))
+                for i in range(n_arms):
+                    for j in range(i + 1, n_arms):
+                        an_gamma[ai, i, j] += w_q * complex(np.sum(proj[i] * np.conj(proj[j])))
+
+        for w_q, ef_q in _iter_base_quad_nodes(archive, wi, fi, sel_arr, ones_fac, qw):
+            _accum_node(ef_q, w_q, is_edge=False)
+
+        if has_edge:
+            eqf_all = archive['edge_quad_fields'][wi, fi, sel_arr]
+            for q_i in range(len(ew)):
+                _accum_node(eqf_all[:, q_i, edge_active], float(ew[q_i]), is_edge=True)
+
+    # Assemble standard overlap summary identical in schema to polarization.compute_beam_overlap
+    arms_out = []
+    arm_powers = []
+    arm_centroids = []
+    route_valid_agg = np.any(archive['route_valid'][wi, field_indices], axis=0)
+    for i in range(n_arms):
+        p_map = arm_p_map[i]
+        p_i = float(np.sum(p_map))
+        arm_powers.append(p_i)
+        m_i = arm_active_px[i] | (route_valid_agg[sel_indices[i]] & (p_map > 0.0))
+        if p_i > 1e-30:
+            cu = float(np.sum(p_map * uu) / p_i)
+            cv = float(np.sum(p_map * vv) / p_i)
+            rms_r = float(math.sqrt(max(0.0, float(np.sum(p_map * ((uu - cu) ** 2 + (vv - cv) ** 2)) / p_i))))
+            centroid = [cu, cv]
+        else:
+            centroid = None
+            rms_r = None
+        arm_centroids.append(centroid)
+        arms_out.append(dict(
+            index=i,
+            label=sel_labels[i],
+            power=p_i,
+            illuminated_pixels=int(np.sum(m_i)),
+            centroid_uv_mm=centroid,
+            rms_radius_mm=rms_r,
+            polarization=summarize_stokes(arm_st_map[i], mask=m_i),
+        ))
+
+    pairs_out = []
+    interference_power = 0.0
+    for i in range(n_arms):
+        for j in range(i + 1, n_arms):
+            gamma_c = complex(gamma_mat[i, j])
+            abs_g = float(abs(gamma_c))
+            interference_power += 2.0 * float(gamma_c.real)
+            spatial_int = float(spatial_mat[i, j])
+            pol_int = float(pol_mat[i, j])
+            denom_geo = math.sqrt(max(arm_powers[i] * arm_powers[j], 0.0))
+            denom_sum = arm_powers[i] + arm_powers[j]
+            coh_deg = (abs_g / denom_geo) if denom_geo > 1e-30 else 0.0
+            vis = (2.0 * abs_g / denom_sum) if denom_sum > 1e-30 else 0.0
+            eta_sp = (spatial_int / denom_geo) if denom_geo > 1e-30 else 0.0
+            eta_pol = (pol_int / spatial_int) if spatial_int > 1e-30 else 0.0
+            eta_ph = (abs_g / pol_int) if pol_int > 1e-30 else 0.0
+            delta_uv = None
+            delta_r = None
+            if arm_centroids[i] is not None and arm_centroids[j] is not None:
+                du_c = arm_centroids[j][0] - arm_centroids[i][0]
+                dv_c = arm_centroids[j][1] - arm_centroids[i][1]
+                delta_uv = [du_c, dv_c]
+                delta_r = float(math.hypot(du_c, dv_c))
+            pairs_out.append(dict(
+                i=i, j=j,
+                labels=[sel_labels[i], sel_labels[j]],
+                gamma=[float(gamma_c.real), float(gamma_c.imag)],
+                abs_gamma=abs_g,
+                phase_rad=float(math.atan2(gamma_c.imag, gamma_c.real)) if abs_g > 1e-30 else 0.0,
+                coherence_degree=float(min(1.0, coh_deg)),
+                visibility=float(min(1.0, vis)),
+                spatial_overlap=float(min(1.0, eta_sp)),
+                polarization_overlap=float(min(1.0, eta_pol)),
+                phase_coherence=float(min(1.0, eta_ph)),
+                centroid_shift_uv_mm=delta_uv,
+                centroid_shift_mm=delta_r,
+            ))
+
+    analyzers_out = None
+    if an_angles is not None:
+        analyzers_out = []
+        for ai, ang in enumerate(an_angles):
+            p_arms_a = [float(x) for x in an_arm_p[ai]]
+            p_tot_a = float(an_tot_p[ai])
+            pairs_a = []
+            for i in range(n_arms):
+                for j in range(i + 1, n_arms):
+                    ga = complex(an_gamma[ai, i, j])
+                    abs_ga = float(abs(ga))
+                    ds_a = p_arms_a[i] + p_arms_a[j]
+                    pairs_a.append(dict(
+                        i=i, j=j,
+                        gamma=[float(ga.real), float(ga.imag)],
+                        abs_gamma=abs_ga,
+                        phase_rad=float(math.atan2(ga.imag, ga.real)) if abs_ga > 1e-30 else 0.0,
+                        visibility=float(min(1.0, 2.0 * abs_ga / ds_a)) if ds_a > 1e-30 else 0.0,
+                    ))
+            analyzers_out.append(dict(
+                angle_deg=ang,
+                arm_powers=p_arms_a,
+                self_power_sum=float(sum(p_arms_a)),
+                total_power=p_tot_a,
+                interference_power=float(p_tot_a - sum(p_arms_a)),
+                pairs=pairs_a,
+            ))
+
+    res_out = dict(
+        wavelength_nm=float(archive['wavelengths_nm'][wi]),
+        field_id=field_label,
+        selected_routes=sel_labels,
+        quadrature_mode=q_mode,
+        arms=arms_out,
+        pairs=pairs_out,
+        self_power_sum=float(sum(arm_powers)),
+        interference_power=float(interference_power),
+        total_power=float(total_power),
+        analyzers=analyzers_out,
+    )
+    if agg_all:
+        res_out['modes_aggregated'] = len(field_indices)
+        res_out['field_ids'] = list(archive['metadata']['field_ids'])
+    return res_out
+
+
 def remix_routes(archive, route_weights=None, route_phases_rad=None):
     """Recompute detector interferograms for new per-route amplitude scales/phases without ray tracing.
 
-    Uses exact 3x3 Gauss-Legendre sub-pixel quadrature when archived (`route_quad_fields` or
-    `route_gradients`), matching the live detector integral to machine precision (~1e-14).
+    Consumes the exact same sub-pixel quadrature measure (`exact_gauss_3x3`, `exact_subpixel_quad`,
+    `gradient_gauss_3x3_edge_exact`, `gradient_gauss_3x3`, or `pixel_center`) as live integration
+    and `analyze_route_overlap`, guaranteeing machine-precision cross-interface consistency.
     """
     labels = archive['metadata']['route_labels']
     nr = len(labels)
@@ -229,55 +670,49 @@ def remix_routes(archive, route_weights=None, route_phases_rad=None):
         for idx in idxs:
             factors[idx] *= np.exp(1j * float(phi))
 
-    if 'route_quad_fields' in archive and 'quad_weights' in archive:
-        # Exact 3x3 Gauss-Legendre sub-pixel quadrature (0.0000% deviation from live solver!)
-        qw = np.asarray(archive['quad_weights'], dtype=np.float64)  # (9,)
-        ef_q = archive['route_quad_fields'] * factors[None, None, :, None, None, None, None]  # (W, F, R, Q, ny, nx, 3)
-        summed_q = ef_q.sum(axis=2)  # (W, F, Q, ny, nx, 3)
-        p_coh_q = np.sum(np.abs(summed_q) ** 2, axis=-1)  # (W, F, Q, ny, nx)
-        p_inc_q = np.sum(np.abs(ef_q) ** 2, axis=-1).sum(axis=2)  # (W, F, Q, ny, nx)
-        coherent_power = np.tensordot(p_coh_q, qw, axes=([2], [0])).sum(axis=1)  # (W, ny, nx)
-        incoherent_power = np.tensordot(p_inc_q, qw, axes=([2], [0])).sum(axis=1)
-        quad_used = 'exact_gauss_3x3'
-    elif 'route_gradients' in archive and 'quad_offsets_uv' in archive and 'quad_weights' in archive:
-        # Memory-compact 3x3 Gauss quadrature synthesized from pixel-center field + local wavevector gradient
-        qw = np.asarray(archive['quad_weights'], dtype=np.float64)  # (9,)
-        q_off = np.asarray(archive['quad_offsets_uv'], dtype=np.float64)  # (9, 2)
-        ef0 = archive['route_fields'] * factors[None, None, :, None, None, None]  # (W, F, R, ny, nx, 3)
-        grads = archive['route_gradients']  # (W, F, R, ny, nx, 2)
-        nw, nf, _, ny, nx, _ = ef0.shape
-        coherent_power = np.zeros((nw, ny, nx), dtype=np.float64)
-        incoherent_power = np.zeros((nw, ny, nx), dtype=np.float64)
-        for q_i in range(len(qw)):
-            ph = grads[..., 0] * q_off[q_i, 0] + grads[..., 1] * q_off[q_i, 1]
-            ef_q = ef0 * np.exp(1j * ph)[..., None]
-            summed_q = ef_q.sum(axis=2)
-            coherent_power += qw[q_i] * np.sum(np.abs(summed_q) ** 2, axis=-1).sum(axis=1)
-            incoherent_power += qw[q_i] * np.sum(np.abs(ef_q) ** 2, axis=-1).sum(axis=(1, 2))
-        if 'edge_pixel_yx' in archive and 'edge_quad_fields' in archive and len(archive['edge_pixel_yx']) > 0:
-            eyx = archive['edge_pixel_yx']
-            ey, ex = eyx[:, 0], eyx[:, 1]
-            ef_eq = archive['edge_quad_fields'] * factors[None, None, :, None, None, None]  # (W, F, R, 9, K, 3)
-            sum_eq = ef_eq.sum(axis=2)  # (W, F, 9, K, 3)
-            p_coh_eq = np.sum(np.abs(sum_eq) ** 2, axis=-1)  # (W, F, 9, K)
-            p_inc_eq = np.sum(np.abs(ef_eq) ** 2, axis=-1).sum(axis=2)  # (W, F, 9, K)
-            coherent_power[:, ey, ex] = np.tensordot(p_coh_eq, qw, axes=([2], [0])).sum(axis=1)
-            incoherent_power[:, ey, ex] = np.tensordot(p_inc_eq, qw, axes=([2], [0])).sum(axis=1)
-            quad_used = 'gradient_gauss_3x3_edge_exact'
-        else:
-            quad_used = 'gradient_gauss_3x3'
-    else:
-        ef = archive['route_fields'] * factors[None, None, :, None, None, None]
-        summed_field = ef.sum(axis=2)  # (W, F, ny, nx, 3)
-        coherent_power = np.sum(np.abs(summed_field) ** 2, axis=-1).sum(axis=1)  # (W, ny, nx)
-        incoherent_power = np.sum(np.abs(ef) ** 2, axis=-1).sum(axis=(1, 2))  # (W, ny, nx)
-        quad_used = 'pixel_center'
+    det_frame = archive.get('detector_frame')
+    q_mode, qw, eyx, ew = _archive_quadrature_info(archive)
+    nw, nf, _, ny, nx, _ = archive['route_fields'].shape
+    all_idx = np.arange(nr, dtype=np.intp)
+    coherent_power = np.zeros((nw, ny, nx), dtype=np.float64)
+    incoherent_power = np.zeros((nw, ny, nx), dtype=np.float64)
+    stokes = np.zeros((nw, ny, nx, 4), dtype=np.float64)
+
+    for wi in range(nw):
+        for fi in range(nf):
+            # Each independent angular mode has its own partial pixels. Keep
+            # other modes on their original interior quadrature at those pixels.
+            partial = None if eyx is None else (
+                archive['edge_active'][wi,fi] if 'edge_active' in archive
+                else np.ones(len(eyx),dtype=bool))
+            has_partial = partial is not None and partial.any()
+            if has_partial:
+                ey,ex = eyx[partial].T
+            def accumulate(ef_q, weight, edge):
+                summed = ef_q.sum(axis=0)
+                out = (np.sum(abs(summed)**2,axis=-1), np.sum(abs(ef_q)**2,axis=(0,-1)),
+                       stokes_from_field(summed,detector_frame=det_frame))
+                for dest,plane in zip((coherent_power,incoherent_power,stokes),out):
+                    if edge:
+                        dest[wi,ey,ex] += weight*plane
+                    else:
+                        if has_partial:
+                            plane[ey,ex] = 0.
+                        dest[wi] += weight*plane
+            for w_q, ef_q in _iter_base_quad_nodes(archive, wi, fi, all_idx, factors, qw):
+                accumulate(ef_q,w_q,False)
+            if has_partial:
+                for i,w_q in enumerate(ew):
+                    ef=archive['edge_quad_fields'][wi,fi,:,i][:,partial,:]
+                    accumulate(ef*factors[:,None,None],float(w_q),True)
+
     return dict(
         pixel_power=coherent_power,
         incoherent_power=incoherent_power,
+        stokes=stokes,
         factors=factors,
         route_labels=labels,
-        quadrature_mode=quad_used,
+        quadrature_mode=q_mode,
     )
 
 
@@ -302,6 +737,7 @@ def polychromatic_interferogram(archive, spectral_weights=None, center_nm=None, 
     w = w / w.sum()
     combined = np.tensordot(w, archive['pixel_power'], axes=(0, 0))
     incoherent = np.tensordot(w, archive['incoherent_power'], axes=(0, 0))
+    combined_stokes = np.tensordot(w, archive_stokes(archive), axes=(0, 0))
     valid = np.any(archive['valid_pixels'], axis=0)
     interior = np.all(archive['interior_pixels'], axis=0)
     return dict(
@@ -309,6 +745,7 @@ def polychromatic_interferogram(archive, spectral_weights=None, center_nm=None, 
         normalized_weights=w.tolist(),
         pixel_power=combined,
         incoherent_power=incoherent,
+        stokes=combined_stokes,
         valid_pixels=valid,
         interior_pixels=interior,
     )
@@ -437,6 +874,7 @@ def summarize_archive(archive):
     u_mm = archive['u_mm']
     v_mm = archive['v_mm']
     waves = archive['wavelengths_nm']
+    st_all = archive_stokes(archive)
     per_wave = []
     for wi, lam in enumerate(waves):
         stats = analyze_interferogram(
@@ -446,12 +884,18 @@ def summarize_archive(archive):
             v_mm=v_mm,
             interior_mask=archive['interior_pixels'][wi],
         )
+        pol = summarize_stokes(
+            st_all[wi],
+            mask=archive['valid_pixels'][wi],
+            interior_mask=archive['interior_pixels'][wi],
+        )
         route_powers = np.sum(np.abs(archive['route_fields'][wi]) ** 2, axis=(-1, -2, -3)).sum(axis=0)
         per_wave.append(dict(
             wavelength_nm=float(lam),
             coherent_total_power=float(archive['pixel_power'][wi].sum()),
             incoherent_total_power=float(archive['incoherent_power'][wi].sum()),
             route_powers={label: float(route_powers[ri]) for ri, label in enumerate(meta['route_labels'])},
+            polarization=pol,
             **stats,
         ))
     poly = None
@@ -464,9 +908,15 @@ def summarize_archive(archive):
             v_mm=v_mm,
             interior_mask=comb['interior_pixels'],
         )
+        poly_pol = summarize_stokes(
+            comb['stokes'],
+            mask=comb['valid_pixels'],
+            interior_mask=comb['interior_pixels'],
+        )
         poly = dict(
             coherent_total_power=float(comb['pixel_power'].sum()),
             incoherent_total_power=float(comb['incoherent_power'].sum()),
+            polarization=poly_pol,
             **poly_stats,
         )
     return dict(
@@ -790,380 +1240,6 @@ def select_routes_and_remix(
     res['selected_routes'] = selected_labels
     res['total_routes'] = len(labels)
     return res
-
-
-def _extract_detector_frame(doc, det_sel, hits):
-    """Extract global 3D detector plane frame `(origin, u_axis, v_axis, normal, source)` if available.
-
-    Returns `None` only when neither model/detector pose metadata nor 3D hit `position_mm`
-    exists (legacy synthetic 2D-only input).
-    """
-    from .models import rotation_xyz
-
-    def _from_pose(pos, rot_deg, src):
-        origin = np.asarray(pos, dtype=np.float64).reshape(3)
-        R = rotation_xyz([float(x) for x in rot_deg])
-        return dict(
-            origin=origin,
-            u_axis=R[:, 0].astype(np.float64),
-            v_axis=R[:, 1].astype(np.float64),
-            normal=R[:, 2].astype(np.float64),
-            source=src,
-        )
-
-    # 1) Explicit detector_frame override on doc
-    df = doc.get('detector_frame')
-    if isinstance(df, dict):
-        pos = df.get('origin_mm', df.get('position_mm'))
-        if pos is not None and len(pos) == 3:
-            if df.get('rotation_deg') is not None:
-                return _from_pose(pos, df['rotation_deg'], 'detector_frame')
-            if df.get('u_axis') is not None and df.get('v_axis') is not None:
-                u_ax = np.asarray(df['u_axis'], dtype=np.float64).reshape(3)
-                v_ax = np.asarray(df['v_axis'], dtype=np.float64).reshape(3)
-                u_n = float(np.linalg.norm(u_ax))
-                v_n = float(np.linalg.norm(v_ax))
-                if u_n > 1e-12 and v_n > 1e-12:
-                    u_ax = u_ax / u_n
-                    v_ax = v_ax / v_n
-                    n_ax = np.cross(u_ax, v_ax)
-                    n_n = float(np.linalg.norm(n_ax))
-                    if n_n > 1e-12:
-                        return dict(
-                            origin=np.asarray(pos, dtype=np.float64).reshape(3),
-                            u_axis=u_ax,
-                            v_axis=v_ax,
-                            normal=n_ax / n_n,
-                            source='detector_frame',
-                        )
-
-    # 2) Authoritative model element pose for det_sel
-    model = doc.get('model')
-    if isinstance(model, dict):
-        for el in model.get('elements') or ():
-            if el.get('id') == det_sel and el.get('position_mm') is not None and el.get('rotation_deg') is not None:
-                return _from_pose(el['position_mm'], el['rotation_deg'], 'model.elements')
-
-    # 3) Optional pose embedded on doc['detectors']
-    for det_entry in doc.get('detectors') or ():
-        if det_entry.get('id') == det_sel and det_entry.get('position_mm') is not None and det_entry.get('rotation_deg') is not None:
-            return _from_pose(det_entry['position_mm'], det_entry['rotation_deg'], 'detectors')
-
-    # 4) Reconstruct 3D plane directly from hits' global position_mm
-    pts3 = []
-    uv2 = []
-    for h in hits:
-        p = h.get('position_mm')
-        if p is not None and len(p) == 3:
-            pts3.append([float(p[0]), float(p[1]), float(p[2])])
-            if h.get('u_mm') is not None and h.get('v_mm') is not None:
-                uv2.append([float(h['u_mm']), float(h['v_mm'])])
-    if pts3:
-        P = np.asarray(pts3, dtype=np.float64)
-        if len(uv2) == len(pts3) and len(pts3) >= 3:
-            A = np.column_stack([np.asarray(uv2, dtype=np.float64), np.ones(len(pts3), dtype=np.float64)])
-            if np.linalg.matrix_rank(A) == 3:
-                coef, _, _, _ = np.linalg.lstsq(A, P, rcond=None)
-                u_ax, v_ax, orig = coef[0], coef[1], coef[2]
-                res = float(np.max(np.linalg.norm(A @ coef - P, axis=1)))
-                u_n = float(np.linalg.norm(u_ax))
-                v_n = float(np.linalg.norm(v_ax))
-                if res <= 1e-3 and abs(u_n - 1.0) <= 1e-3 and abs(v_n - 1.0) <= 1e-3 and abs(float(np.dot(u_ax, v_ax))) <= 1e-3:
-                    u_ax = u_ax / u_n
-                    v_ax = v_ax / v_n
-                    n_ax = np.cross(u_ax, v_ax)
-                    n_ax = n_ax / max(float(np.linalg.norm(n_ax)), 1e-30)
-                    return dict(origin=orig, u_axis=u_ax, v_axis=v_ax, normal=n_ax, source='hits.position_mm_affine')
-        if len(pts3) >= 3:
-            center = np.mean(P, axis=0)
-            Pc = P - center
-            _, svals, vt = np.linalg.svd(Pc, full_matrices=False)
-            if len(svals) == 3 and svals[1] > 1e-9 and svals[2] <= 1e-3 * max(1.0, float(svals[0])):
-                u_ax = vt[0] / float(np.linalg.norm(vt[0]))
-                v_ax = vt[1] / float(np.linalg.norm(vt[1]))
-                n_ax = np.cross(u_ax, v_ax)
-                n_ax = n_ax / max(float(np.linalg.norm(n_ax)), 1e-30)
-                return dict(origin=center, u_axis=u_ax, v_axis=v_ax, normal=n_ax, source='hits.position_mm_svd')
-        raise ValueError(
-            f'Cannot determine a unique planar 3D detector frame from hits.position_mm for detector={det_sel!r}; '
-            'include model.elements pose or detector_frame metadata.'
-        )
-    return None
-
-
-def combine_sequential_wavefronts(
-    trace_docs,
-    *,
-    amplitudes=None,
-    phase_offsets_rad=None,
-    detector_id=None,
-    field_id=None,
-    wavelength_nm=None,
-    grid_size=128,
-    u_bounds_mm=None,
-    v_bounds_mm=None,
-    remove_mean_tilt=False,
-):
-    """Pure post-processing coherent superposition of multiple sequential configurations on a shared physical (u, v) plane.
-
-    Implements U_total(u, v; lam, field) = sum_k A_k * exp(i * (2*pi*OPL_k(u, v)/lam + delta_k)) using each
-    configuration's absolute OPL projected onto ONE verified shared 3D observation plane (origin_0, u_0, v_0) —
-    preserving true lateral shear, detector frame shifts/rotations, absolute optical path differences (required for
-    wavelength-tuning / linewidth contrast), and explicit reflection phase shifts (0 or pi), without loading
-    multi-config logic into the ray tracer.
-
-    Same (wavelength, field) paths combine coherently (complex amplitude sum); distinct wavelengths and fields
-    combine incoherently (intensity sum) and are also returned individually for FTPSI wavelength-shift analysis.
-    """
-    from scipy.interpolate import LinearNDInterpolator
-
-    if not trace_docs or len(trace_docs) < 2:
-        raise ValueError('combine_sequential_wavefronts requires at least 2 sequential trace results')
-    n_cfg = len(trace_docs)
-    amps = [1.0] * n_cfg if amplitudes is None else [float(a) for a in amplitudes]
-    phases = [0.0] * n_cfg if phase_offsets_rad is None else [float(p) for p in phase_offsets_rad]
-    if len(amps) != n_cfg or len(phases) != n_cfg:
-        raise ValueError('amplitudes and phase_offsets_rad must match length of trace_docs')
-
-    # Extract hits per config grouped by (wavelength_nm, field_id) and verify 3D detector frame
-    cfg_groups = []
-    cfg_frames = []
-    cfg_det_ids = []
-    common_keys = None
-    for ci, doc in enumerate(trace_docs):
-        hits = doc.get('hits') or []
-        if not hits:
-            raise ValueError(f'trace_docs[{ci}] has no detector hits; trace with detail="hits" or "full"')
-        det_sel = detector_id or doc.get('selected_detector_id') or hits[0].get('detector_id')
-        gmap = {}
-        matched_hits = []
-        for h in hits:
-            if det_sel is not None and h.get('detector_id') != det_sel:
-                continue
-            if h.get('opl_mm') is None:
-                continue
-            lam_h = round(float(h['wavelength_nm']), 6)
-            fid_h = str(h.get('field_id', 'field_0'))
-            if wavelength_nm is not None and abs(lam_h - float(wavelength_nm)) > 1e-4:
-                continue
-            if field_id is not None and fid_h != str(field_id):
-                continue
-            gmap.setdefault((lam_h, fid_h), []).append(h)
-            matched_hits.append(h)
-        if not gmap:
-            raise ValueError(f'trace_docs[{ci}] has no matching hits with opl_mm for detector={det_sel!r}, field={field_id!r}, wavelength_nm={wavelength_nm!r}')
-        cfg_groups.append(gmap)
-        cfg_det_ids.append(det_sel)
-        cfg_frames.append(_extract_detector_frame(doc, det_sel, matched_hits))
-        keys_set = set(gmap.keys())
-        common_keys = keys_set if common_keys is None else (common_keys & keys_set)
-
-    if not common_keys:
-        raise ValueError('No shared (wavelength_nm, field_id) pairs across all trace_docs')
-    sorted_keys = sorted(common_keys)
-
-    # Verify all configurations share one coplanar 3D observation plane whenever 3D pose/positions are present
-    has_any_frame = any(fr is not None for fr in cfg_frames)
-    has_all_frames = all(fr is not None for fr in cfg_frames)
-    if has_any_frame and not has_all_frames:
-        missing_idx = [ci for ci, fr in enumerate(cfg_frames) if fr is None]
-        raise ValueError(
-            f'Mixed 3D detector frame metadata and local-only hits across trace_docs (missing 3D frame on indices {missing_idx}); '
-            'all configurations must provide verifiable 3D detector coordinates.'
-        )
-
-    frame_checks = []
-    ref_frame_out = None
-    if has_all_frames:
-        ref_fr = cfg_frames[0]
-        o0, u0, v0, n0 = ref_fr['origin'], ref_fr['u_axis'], ref_fr['v_axis'], ref_fr['normal']
-        ref_frame_out = dict(
-            origin_mm=[round(float(x), 9) for x in o0],
-            u_axis=[round(float(x), 9) for x in u0],
-            v_axis=[round(float(x), 9) for x in v0],
-            normal=[round(float(x), 9) for x in n0],
-            source=ref_fr['source'],
-        )
-        for ci, fr in enumerate(cfg_frames):
-            cos_n = float(np.clip(abs(float(np.dot(fr['normal'], n0))), 0.0, 1.0))
-            ang_deg = math.degrees(math.acos(cos_n))
-            d_orig = fr['origin'] - o0
-            axial_mm = abs(float(np.dot(d_orig, n0)))
-            lateral_mm = float(np.linalg.norm(d_orig - float(np.dot(d_orig, n0)) * n0))
-            if ang_deg > 1e-3:
-                raise ValueError(
-                    f'trace_docs[{ci}] detector {cfg_det_ids[ci]!r} plane normal differs from trace_docs[0] '
-                    f'by {ang_deg:.6f} deg (> 0.001 deg); cross-config wavefront superposition requires coplanar detectors.'
-                )
-            if axial_mm > 1e-4:
-                raise ValueError(
-                    f'trace_docs[{ci}] detector {cfg_det_ids[ci]!r} plane is axially offset from trace_docs[0] '
-                    f'by {axial_mm:.6f} mm (> 1e-4 mm); cross-config wavefront superposition requires a shared observation plane.'
-                )
-            frame_checks.append(dict(
-                config_index=ci,
-                detector_id=cfg_det_ids[ci],
-                source=fr['source'],
-                normal_angle_deg=round(ang_deg, 6),
-                axial_offset_mm=round(axial_mm, 6),
-                lateral_origin_shift_mm=round(lateral_mm, 6),
-            ))
-
-    def _hit_shared_uv(ci, h):
-        if not has_all_frames:
-            return float(h['u_mm']), float(h['v_mm'])
-        fr = cfg_frames[ci]
-        p3_raw = h.get('position_mm')
-        if p3_raw is not None and len(p3_raw) == 3:
-            p3 = np.asarray(p3_raw, dtype=np.float64)
-        else:
-            p3 = fr['origin'] + float(h['u_mm']) * fr['u_axis'] + float(h['v_mm']) * fr['v_axis']
-        dp = p3 - o0
-        plane_res = abs(float(np.dot(dp, n0)))
-        if plane_res > 1e-3:
-            raise ValueError(
-                f'trace_docs[{ci}] hit {h.get("ray_id")!r} lies {plane_res:.6f} mm off the shared observation plane (> 1e-3 mm).'
-            )
-        return float(np.dot(dp, u0)), float(np.dot(dp, v0))
-
-    # Project all hits into the shared physical (u, v) frame once
-    cfg_uv_cache = []
-    all_u = []
-    all_v = []
-    for ci, gmap in enumerate(cfg_groups):
-        uv_map = {}
-        for key in sorted_keys:
-            pts = np.asarray([_hit_shared_uv(ci, h) for h in gmap[key]], dtype=np.float64)
-            uv_map[key] = pts
-            all_u.extend(pts[:, 0].tolist())
-            all_v.extend(pts[:, 1].tolist())
-        cfg_uv_cache.append(uv_map)
-
-    u_min, u_max = (float(u_bounds_mm[0]), float(u_bounds_mm[1])) if u_bounds_mm is not None else (min(all_u), max(all_u))
-    v_min, v_max = (float(v_bounds_mm[0]), float(v_bounds_mm[1])) if v_bounds_mm is not None else (min(all_v), max(all_v))
-    if u_max <= u_min or v_max <= v_min:
-        raise ValueError('Invalid physical (u, v) evaluation window for wavefront superposition')
-
-    n_g = max(8, int(grid_size))
-    u_ax = np.linspace(u_min, u_max, n_g, dtype=np.float64)
-    v_ax = np.linspace(v_min, v_max, n_g, dtype=np.float64)
-    uu, vv = np.meshgrid(u_ax, v_ax)
-    du = float(u_ax[1] - u_ax[0])
-    dv = float(v_ax[1] - v_ax[0])
-
-    per_mode = []
-    incoherent_sum = np.zeros((n_g, n_g), dtype=np.float64)
-    incoherent_mask = np.zeros((n_g, n_g), dtype=bool)
-    by_wave_accum = {}
-
-    for lam_nm, fid in sorted_keys:
-        lam_mm = lam_nm * 1e-6
-        k_wave = 2.0 * math.pi / lam_mm
-        opl_grids = []
-        valid_common = np.ones((n_g, n_g), dtype=bool)
-        for ci, gmap in enumerate(cfg_groups):
-            hs = gmap[(lam_nm, fid)]
-            pts = cfg_uv_cache[ci][(lam_nm, fid)]
-            opls = np.asarray([float(h['opl_mm']) for h in hs], dtype=np.float64)
-            interp = LinearNDInterpolator(pts, opls, fill_value=np.nan)
-            og = interp(uu, vv)
-            valid_common &= np.isfinite(og)
-            opl_grids.append(og)
-
-        if not np.any(valid_common):
-            per_mode.append(dict(wavelength_nm=lam_nm, field_id=fid, valid_pixels=0, warning='No overlapping physical (u, v) footprint across configurations'))
-            continue
-
-        # Optional common carrier tilt removal (relative to config 0 mean OPL slope) for high-fringe visualization
-        tilt_removed_slope = None
-        if remove_mean_tilt and int(np.sum(valid_common)) >= 4:
-            # Fit linear plane to config 0 OPL and subtract the SAME plane from all configs (preserves relative tilts!)
-            # OR subtract pairwise average relative tilt? Subtracting config 0 plane keeps exact pairwise OPD intact;
-            # removing pairwise tilt would destroy carrier fringes, so only remove common baseline piston & config-0 slope.
-            A_mat = np.column_stack([uu[valid_common], vv[valid_common], np.ones(int(np.sum(valid_common)))])
-            coef0, _, _, _ = np.linalg.lstsq(A_mat, opl_grids[0][valid_common], rcond=None)
-            base_plane = coef0[0] * uu + coef0[1] * vv + coef0[2]
-            tilt_removed_slope = [float(coef0[0]), float(coef0[1])]
-            eval_opls = [og - base_plane for og in opl_grids]
-        else:
-            # Preserve exact absolute OPL (only shift by integer-free global reference? No: keep true modulo-lambda OPL!)
-            eval_opls = opl_grids
-
-        # Nyquist aliasing check on pairwise OPL gradients
-        max_fringe_per_px = 0.0
-        for a_i in range(n_cfg):
-            for b_i in range(a_i + 1, n_cfg):
-                diff_opl = np.where(valid_common, eval_opls[b_i] - eval_opls[a_i], np.nan)
-                d_u = np.abs(np.diff(diff_opl, axis=1)) / lam_mm
-                d_v = np.abs(np.diff(diff_opl, axis=0)) / lam_mm
-                fu = float(np.nanmax(d_u)) if np.any(np.isfinite(d_u)) else 0.0
-                fv = float(np.nanmax(d_v)) if np.any(np.isfinite(d_v)) else 0.0
-                max_fringe_per_px = max(max_fringe_per_px, math.hypot(fu, fv))
-        aliasing_risk = bool(max_fringe_per_px > 0.45)
-
-        field_sum = np.zeros((n_g, n_g), dtype=np.complex128)
-        mean_opls = []
-        for ci in range(n_cfg):
-            mean_opls.append(float(np.mean(opl_grids[ci][valid_common])))
-            # Reduce phase argument carefully to maintain float64 precision even when OPL ~ 5000 mm
-            cycles = np.where(valid_common, eval_opls[ci] / lam_mm, 0.0)
-            frac_cycles = cycles - np.floor(cycles)
-            ph = 2.0 * math.pi * frac_cycles + phases[ci]
-            field_sum += np.where(valid_common, amps[ci] * np.exp(1j * ph), 0.0 + 0.0j)
-
-        intensity = np.where(valid_common, np.abs(field_sum) ** 2, 0.0)
-        stats = analyze_interferogram(intensity, valid_mask=valid_common, u_mm=u_ax, v_mm=v_ax)
-        incoherent_sum += intensity
-        incoherent_mask |= valid_common
-        w_acc = by_wave_accum.setdefault(lam_nm, [np.zeros((n_g, n_g), dtype=np.float64), np.zeros((n_g, n_g), dtype=bool), 0])
-        w_acc[0] += intensity
-        w_acc[1] |= valid_common
-        w_acc[2] += 1
-
-        per_mode.append(dict(
-            wavelength_nm=lam_nm,
-            field_id=fid,
-            valid_pixels=int(np.sum(valid_common)),
-            mean_opl_mm=mean_opls,
-            relative_opl_mm=[round(m - mean_opls[0], 6) for m in mean_opls],
-            max_fringes_per_pixel=round(max_fringe_per_px, 4),
-            aliasing_risk=aliasing_risk,
-            aliasing_hint=(
-                f'Fringe density ({max_fringe_per_px:.2f} cycles/pixel) exceeds Nyquist (0.5 cycles/pixel); '
-                'zoom into a smaller u_bounds_mm/v_bounds_mm ROI or increase grid_size.'
-                if aliasing_risk else None
-            ),
-            tilt_removed_slope=tilt_removed_slope,
-            intensity=intensity,
-            valid_mask=valid_common,
-            interferogram=stats,
-        ))
-
-    n_modes = max(1, len([m for m in per_mode if m.get('valid_pixels', 0) > 0]))
-    incoherent_avg = incoherent_sum / n_modes
-    comb_stats = analyze_interferogram(incoherent_avg, valid_mask=incoherent_mask, u_mm=u_ax, v_mm=v_ax) if np.any(incoherent_mask) else None
-    wave_stack_waves = sorted(by_wave_accum.keys())
-    wave_stack_imgs = np.stack([by_wave_accum[w][0] / max(1, by_wave_accum[w][2]) for w in wave_stack_waves], axis=0) if wave_stack_waves else np.zeros((0, n_g, n_g))
-
-    return dict(
-        schema='ope-sequential-wavefront-superposition-v1',
-        configs_count=n_cfg,
-        amplitudes=amps,
-        phase_offsets_rad=phases,
-        detector_frame_verified=bool(has_all_frames),
-        reference_frame=ref_frame_out,
-        per_config_frame_checks=frame_checks,
-        u_mm=u_ax,
-        v_mm=v_ax,
-        du_mm=du,
-        dv_mm=dv,
-        per_mode=per_mode,
-        incoherent_combined_intensity=incoherent_avg,
-        incoherent_valid_mask=incoherent_mask,
-        incoherent_summary=comb_stats,
-        wavelengths_nm=wave_stack_waves,
-        wavelength_intensity_stack=wave_stack_imgs,
-    )
 
 
 def ftpsi_cavity_spectrum(wavelengths_nm, intensity_stack, *, valid_mask=None, zero_pad_factor=8, top_peaks=5):

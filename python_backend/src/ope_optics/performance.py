@@ -288,5 +288,5 @@ def analyze_performance(raw,options,progress=None):
                                  spectral_measure='incident spectrum weights times valid fraction of each declared uniform pupil quadrature; normalized over received weights, not absolute radiometry or Fresnel/apodization throughput',
                                  through_focus='fixed spatial frequency; image-plane +Z displacement in mm; reference center follows chief-ray intersection; same optics and pupil',
                                  scalar_na_limit=NUMERICS['scalar_image_na_limit']),
-                warnings=['Scalar pupil FFT uses uniform amplitude on the declared pupil quadrature and a local Fourier image mapping; it is not a high-NA vector PSF or absolute detector irradiance.',
+                warnings=(['Point-field performance uses uniform pupil quadrature and excludes the extended source distribution. Use trace for illuminated detector results.'] if 'extended' in source else []) + ['Scalar pupil FFT uses uniform amplitude on the declared pupil quadrature and a local Fourier image mapping; it is not a high-NA vector PSF or absolute detector irradiance.',
                           'Seidel basis is an OPD fit with reported residual/rank, not classical per-surface Seidel sums.'])

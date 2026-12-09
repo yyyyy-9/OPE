@@ -342,6 +342,13 @@ export class AnalysisView {
             message(this.host, this.kind === 'amplitudes' ? '设置入射偏振后点击“追迹”，读取接收面逐路径的复振幅。' : '点击“追迹”获取真实传播路径、接收面落点和功率预算。');
             return;
         }
+        const diag=result.source_diagnostics;
+        if (diag && this.model!.illumination.extended && Array.isArray(diag.angular_sigma_mrad)) {
+            const xy=(values:number[])=>values.map(v=>format(v,5)).join('，');
+            this.note(`光源局部角分布 · ${diag.angle_sample_count} 个样本。平均角（${xy(diag.angular_mean_mrad)}）mrad，标准差（${xy(diag.angular_sigma_mrad)}）mrad。`+
+                (typeof diag.power_w==='number'?` 入射总功率 ${format(diag.power_w)} W。`:' 功率已归一化。')+
+                (diag.angular_truncated_fraction ? ` 角分布截断比例 ${format(100*diag.angular_truncated_fraction)}%。`:''));
+        }
         const receiver = modelDetectors(this.model!).find(d => d.id === this.detectorId);
         const id = this.detectorId, stats = result.detectors.find(d => d.id === id), hits = result.hits.filter(h => h.detector_id === id);
         const fieldIds = Array.from(new Set(hits.map(h => h.field_id)));
@@ -363,6 +370,7 @@ export class AnalysisView {
                 ] } : {};
             this.chart(fieldIds.map((f, i) => ({ name: `${receiver!.name} · ${fieldLabel(this.model!, f)}`, scatter: true, color: categoryColor(i, fieldIds.length), points: hits.filter(h => h.field_id === f).map(h => [h.u_mm, h.v_mm]) })), '接收面局部 u / mm', '接收面局部 v / mm', { equalAspect: true, ...ranges });
             this.lastSvg!.dataset.detectorId = id;
+            if (typeof stats?.geometric_received_power_w==='number') this.note(`几何接收功率 ${format(stats.geometric_received_power_w)} W。`);
             this.note(`实际有效面命中 ${stats?.count || 0}；相对权重 ${format(stats?.weight)}；几何 RMS 半径 ${format(stats?.rms_radius_mm)} mm。`);
         }
         else if (this.kind === 'pixels') {
@@ -423,6 +431,7 @@ export class AnalysisView {
                 for (const sample of contrasts) {
                     const wavelength = `${format(sample.wavelength_nm, 7)} nm`;
                     chip(`${wavelength} · 叠加后接收功率`, format(sample.coherent_total_power, 6));
+                    if (typeof sample.interference_received_power_w==='number') chip(`${wavelength} · 接收功率 / W`,format(sample.interference_received_power_w));
                     if (isGridCoherent(sample.spatial_coherence)) {
                         chip(`${wavelength} · 去除干涉项的接收功率`, format(sample.incoherent_total_power, 6));
                         chip(`${wavelength} · 照亮像元数`, String(sample.illuminated_pixels));
@@ -432,7 +441,7 @@ export class AnalysisView {
                 }
                 this.host.append(summary);
                 if (reconstructed.length)
-                    this.note('同一视场和波长的各条路径在接收面重建复场后叠加。图中透明区域超出重建覆盖范围。');
+                    this.note(this.model!.illumination.extended ? '同一角模、视场和波长内的路径相干叠加。独立角模的接收功率按其权重合成。' : '同一视场和波长的各条路径在接收面重建复场后叠加。图中透明区域超出重建覆盖范围。');
                 else if (contrasts.length)
                     this.note('同一发射样本的分支按复振幅叠加，独立发射样本累加功率。');
                 if (!reconstructed.length && known.some(h => Math.abs(h.u_mm - known[0].u_mm) > 1e-6 || Math.abs(h.v_mm - known[0].v_mm) > 1e-6)) {
@@ -579,11 +588,18 @@ export class AnalysisView {
             const mode = String(this.options(model, 'trace').spatial_coherence);
             const coherence = select(mode, {
                 independent: '各发射样本独立',
-                coherent: '全孔径单模相干 (光线管)',
+                coherent: model.illumination.extended ? '各角模独立传播（光线管）' : '全孔径单模相干 (光线管)',
                 field_trace: '统一场追迹 (跨焦散/ASR斜面)',
                 auto: '自动混合场追迹',
             }, value =>
                 edit('空间相干性', m => { m.analysis.trace_options = { ...object(m.analysis.trace_options || {}), spatial_coherence: value }; }));
+            if (model.illumination.extended) {
+                const ext=object(model.illumination.extended);
+                if ((ext.sampler??'grid')!=='grid' || ext.angular==='rays') {
+                    Array.from(coherence.options).filter(o=>o.value!=='independent').forEach(o=>o.disabled=true);
+                    host.append(node('p','note',mode==='independent' ? '测量光线表和随机样本只提供独立发射样本。' : '当前光源与保存的空间相干设置不兼容，请选择“各发射样本独立”后追迹。'));
+                }
+            }
             coherence.dataset.option = 'spatial_coherence';
             host.append(field('空间相干性', coherence));
             const labels = ['u', 'v'];

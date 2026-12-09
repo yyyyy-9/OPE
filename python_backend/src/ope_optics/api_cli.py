@@ -185,6 +185,14 @@ def build_parser():
     _add_patch_flags(sp)
     _add_out_flags(sp)
 
+    sp = _sp('source', 'Inspect illumination or configure an extended source on a copy. See docs/EXTENDED_SOURCES.md')
+    _add_input_arg(sp)
+    sp.add_argument('--config', help='JSON illumination overrides. An extended object replaces the previous profile.')
+    sp.add_argument('--csv', help='Weighted ax_mrad,ay_mrad,weight or x_mm,y_mm,ax_mrad,ay_mrad,weight rows')
+    sp.add_argument('--samples-out', help='Export normalized local angular samples or joint measured rays as CSV')
+    sp.add_argument('--model-out', help='Save the updated portable model/project here. --out writes diagnostics.')
+    _add_out_flags(sp)
+
     sp = _sp('audit', 'Run deterministic 3D geometry, aperture, and surface-sequence sanity audit')
     _add_input_arg(sp, help_text='Input model JSON or .zmx path')
     sp.add_argument('--config', type=int, default=None, help='1-based Zemax multi-configuration index when loading a .zmx file')
@@ -208,7 +216,7 @@ def build_parser():
 
     sp = _sp('add-element', 'Semantically place and auto-align an optical element along the actual 3D chief ray')
     _add_input_arg(sp)
-    sp.add_argument('--type', dest='elem_type', choices=('lens', 'cylindrical_lens', 'mirror', 'plate', 'birefringent_plate', 'splitter', 'stop', 'grating', 'detector'), help='Element type to add')
+    sp.add_argument('--type', dest='elem_type', choices=('lens', 'cylindrical_lens', 'mirror', 'plate', 'birefringent_plate', 'splitter', 'stop', 'grating', 'jones', 'detector'), help='Element type to add')
     sp.add_argument('--id', dest='elem_id', help='Optional element ID')
     sp.add_argument('--name', dest='elem_name', help='Optional display name')
     sp.add_argument('--after', help='Upstream element ID or SOURCE to place after')
@@ -232,6 +240,16 @@ def build_parser():
     sp.add_argument('--wedge-y-deg', type=float, help='Rear face wedge Y angle (deg) for lens/plate')
     sp.add_argument('--grating-mode', choices=('reflection', 'transmission'), help='Grating diffraction mode')
     sp.add_argument('--coherent-grating', action='store_true', help='Enable coherent Fermat chord phase and TE/TM efficiencies')
+    sp.add_argument('--orders', help='Multi-order grating table as JSON list')
+    sp.add_argument('--vls-coeffs', help='1D VLS grating polynomial coefficients [h1, h2, ...] as JSON list')
+    sp.add_argument('--zones', help='Spatial zone definitions as JSON list (for planar grating or jones element)')
+    sp.add_argument('--scattering-table', help='External RCWA/LIVIA k_parallel scattering table as JSON object')
+    sp.add_argument('--jones-kind', choices=('bypass', 'absorb', 'polarizer', 'waveplate', 'rotator', 'custom'), help='Ideal Jones operator kind')
+    sp.add_argument('--axis-deg', type=float, help='Linear polarizer transmission axis angle (deg)')
+    sp.add_argument('--fast-axis-deg', type=float, help='Waveplate fast axis angle (deg)')
+    sp.add_argument('--retardance-waves', type=float, help='Waveplate retardance in waves (e.g. 0.25 for QWP, 0.5 for HWP)')
+    sp.add_argument('--waveplate-type', choices=('qwp', 'hwp'), help='Waveplate shorthand (qwp or hwp)')
+    sp.add_argument('--angle-deg', type=float, help='Polarization rotator angle (deg)')
     _add_options_flags(sp)
     _add_out_flags(sp)
 
@@ -252,9 +270,12 @@ def build_parser():
     _add_options_flags(sp)
     _add_out_flags(sp)
 
-    sp = _sp('interferometry', 'Post-process interferometry: sequential superposition, .npz export, route remix, FTPSI spectrum')
+    sp = _sp('interferometry', 'Post-process interferometry: sequential superposition, .npz export, route remix, route overlap, route evolution, FTPSI spectrum')
     _add_input_arg(sp, help_text='Input .zmx, .ope.json, trace JSON, or .npz archive')
-    sp.add_argument('--mode', choices=('sequential_superposition', 'export_npz', 'remix_routes', 'ftpsi_spectrum'), help='Interferometry workflow mode')
+    sp.add_argument('--mode', choices=('sequential_superposition', 'export_npz', 'remix_routes', 'route_overlap', 'route_evolution', 'ftpsi_spectrum'), help='Interferometry workflow mode')
+    sp.add_argument('--superposition-mode', choices=('auto', 'field', 'opl'), help='Sequential superposition phase mode (default: auto)')
+    sp.add_argument('--aperture-mode', choices=('intersection', 'union'), help='Sequential superposition aperture mode (default: intersection)')
+    sp.add_argument('--analyzer-angles', help='Comma-separated virtual analyzer angles in deg, e.g. -60,0,60')
     sp.add_argument('--inputs', help='Comma-separated input model/trace/.zmx paths')
     sp.add_argument('--configs', help='Comma-separated 1-based Zemax config indices')
     sp.add_argument('--amplitudes', help='Comma-separated config amplitudes')
@@ -263,6 +284,7 @@ def build_parser():
     sp.add_argument('--exclude-routes', help='Comma-separated route indices or substrings to drop (remix_routes)')
     sp.add_argument('--detector', help='Target detector ID')
     sp.add_argument('--field', help='Filter by field_id')
+    sp.add_argument('--field-index', dest='field_index', help='0-based field/angular-mode index or "all" (route_overlap)')
     sp.add_argument('--wavelength-nm', type=float, help='Filter by wavelength (nm)')
     sp.add_argument('--grid-size', type=int, help='Evaluation grid resolution (default: 128)')
     sp.add_argument('--coherence', choices=('independent', 'coherent', 'field_trace', 'auto'), help='Spatial coherence mode')
@@ -282,6 +304,7 @@ def build_parser():
     _add_input_arg(sp, help_text='Input result JSON or .npz archive path')
     sp.add_argument('--detector', help='Filter by detector ID')
     sp.add_argument('--field', help='Filter by field_id')
+    sp.add_argument('--field-index', dest='field_index', help='0-based field/angular-mode index or "all" (route_overlap)')
     sp.add_argument('--wavelength-nm', type=float, help='Filter by wavelength (nm)')
     sp.add_argument('--surface', help='Inspect specific surface_id')
     sp.add_argument('--top', type=int, default=10, help='Top N routes to display')
@@ -446,6 +469,15 @@ def main(argv):
             result = capabilities(summary=bool(a.summary or getattr(a, 'compact', False)))
         elif a.operation == 'examples':
             result = examples(inp_val, fmt=a.format or 'scene')
+        elif a.operation == 'source':
+            from .source_tools import run_files
+            if not inp_val:
+                raise ValueError('Input model or project required')
+            if out_path and any(Path(out_path).resolve() == Path(path).resolve()
+                                for path in (a.model_out, a.samples_out, inp_val, a.config, a.csv) if path):
+                raise ValueError('Use a distinct diagnostics output path')
+            result = run_files(inp_val, settings=read(a.config) if a.config else None,
+                               csv_path=a.csv, model_out=a.model_out, samples_out=a.samples_out, force=force)
         elif a.operation == 'audit':
             if not inp_val:
                 raise ValueError('Input model JSON or .zmx path required for audit')
@@ -535,6 +567,16 @@ def main(argv):
             if a.wedge_y_deg is not None: kwargs['wedge_y_deg'] = a.wedge_y_deg
             if a.grating_mode is not None: kwargs['grating_mode'] = a.grating_mode
             if a.coherent_grating: kwargs['coherent_grating'] = True
+            if a.orders is not None: kwargs['orders'] = json.loads(a.orders)
+            if a.vls_coeffs is not None: kwargs['vls_coeffs'] = json.loads(a.vls_coeffs)
+            if a.zones is not None: kwargs['zones'] = json.loads(a.zones)
+            if a.scattering_table is not None: kwargs['scattering_table'] = json.loads(a.scattering_table)
+            if a.jones_kind is not None: kwargs['jones_kind'] = a.jones_kind
+            if a.axis_deg is not None: kwargs['axis_deg'] = a.axis_deg
+            if a.fast_axis_deg is not None: kwargs['fast_axis_deg'] = a.fast_axis_deg
+            if a.retardance_waves is not None: kwargs['retardance_waves'] = a.retardance_waves
+            if a.waveplate_type is not None: kwargs['waveplate_type'] = a.waveplate_type
+            if a.angle_deg is not None: kwargs['angle_deg'] = a.angle_deg
             kwargs.update(opt)
             added_res = add_element(doc, **kwargs)
             if out_path:
@@ -544,8 +586,8 @@ def main(argv):
             result = added_res
         elif a.operation == 'interferometry':
             from .agent_tools import analyze_interferometry_tool
-            if not a.mode:
-                raise ValueError('interferometry requires --mode <sequential_superposition|export_npz|remix_routes|ftpsi_spectrum>')
+            if a.mode is None:
+                raise ValueError('interferometry requires --mode <sequential_superposition|export_npz|remix_routes|route_overlap|route_evolution|ftpsi_spectrum>')
             opt = read(opt_file) if opt_file else json.loads(opt_raw) if opt_raw else {}
             if not isinstance(opt, dict):
                 raise ValueError('--options must be a JSON object')
@@ -575,9 +617,15 @@ def main(argv):
             if a.exclude_routes: kw['exclude_routes'] = _csv_route_items(a.exclude_routes)
             if a.detector is not None: kw['detector_id'] = a.detector
             if a.field is not None: kw['field_id'] = a.field
+            if a.field_index is not None:
+                fi_s = str(a.field_index).strip()
+                kw['field_index'] = 'all' if fi_s.lower() == 'all' else int(fi_s)
             if a.wavelength_nm is not None: kw['wavelength_nm'] = a.wavelength_nm
             if a.grid_size is not None: kw['grid_size'] = a.grid_size
             if a.coherence is not None: kw['coherence'] = a.coherence
+            if a.superposition_mode is not None: kw['superposition_mode'] = a.superposition_mode
+            if a.aperture_mode is not None: kw['aperture_mode'] = a.aperture_mode
+            if a.analyzer_angles: kw['analyzer_angles_deg'] = _csv_items(a.analyzer_angles, float)
             if a.agf_dir is not None: kw['agf_dir'] = a.agf_dir
             if a.engine is not None: kw['engine'] = a.engine
             res = analyze_interferometry_tool(

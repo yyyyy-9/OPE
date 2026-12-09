@@ -66,6 +66,9 @@ def fields(source):
     return out
 
 def validate_extensions(source):
+    if 'extended' in source:
+        from .extended_source import validate_extended
+        validate_extended(source)
     fields(source)
     if 'field_type'in source:
         if source['field_type']not in('object_height','angle'):raise ValueError('Unknown field coordinate type')

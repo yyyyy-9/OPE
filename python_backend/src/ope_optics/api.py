@@ -96,7 +96,7 @@ def capabilities(summary=False):
         return dict(
             schema='ope-capabilities-summary-v1',
             authoritative_input='ope-optical-model-v1 (or ope-optical-project-v1)',
-            operations=['schema', 'guide', 'capabilities', 'examples', 'validate', 'audit', 'patch', 'add-element', 'auto-focus', 'convergence', 'interferometry', 'geometry', 'trace', 'inspect', 'render', 'postprocess', 'performance', 'analyze', 'compensate', 'scan', 'wave', 'export', 'exchange'],
+            operations=['source', 'schema', 'guide', 'capabilities', 'examples', 'validate', 'audit', 'patch', 'add-element', 'auto-focus', 'convergence', 'interferometry', 'geometry', 'trace', 'inspect', 'render', 'postprocess', 'performance', 'analyze', 'compensate', 'scan', 'wave', 'export', 'exchange'],
             element_types=[t['type'] if isinstance(t, dict) else t for t in CATALOG['types']] + ['interface'],
             materials=list(CATALOG['materials'].keys()),
             coatings=['ideal_ar', 'scalar (R/T/phase)', 'multilayer (2x2 Abeles TMM)', 'smm (angle/wavelength complex table)'],
@@ -113,11 +113,12 @@ def capabilities(summary=False):
             wave_methods=['asm', 'blas', 'fresnel', 'fraunhofer', 'asr', 'sa_asm'],
             compensation_methods=['direct-fermat', 'direct-newton', 'bidirectional', 'torch-lbfgs', 'scipy-lbfgs'],
             compensation_notes='direct-fermat, direct-newton, and bidirectional run PyTorch-free on NumPy/SciPy; CLI, GUI, MCP, and compensate_wavefront default to direct-newton',
-            mcp_server='optics-mcp.cmd (or python -m ope_optics.mcp_server; 13 tools)',
+            mcp_server='optics-mcp.cmd (or python -m ope_optics.mcp_server)',
             units=CONTRACT['units'],
             rotation_convention=CONTRACT['units_description']['rotation'],
             aperture_note='width_mm/height_mm are full widths (circle diameter), NOT Zemax semi-diameter',
             model_examples=model_ex_keys,
+            extended_source='illumination.extended, optics.cmd source or MCP ope_source. See docs/EXTENDED_SOURCES.md',
             quickstart=[
                 'optics.cmd schema add-element',
                 'optics.cmd guide --format markdown',

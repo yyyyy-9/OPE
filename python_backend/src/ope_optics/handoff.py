@@ -20,6 +20,7 @@ def require(ok,message):
 
 def prepare(raw):
     model=compile_scene(raw);scene=model['scene'];c=scalar.normalize(scene);h=c.get('handoff');require(h,'missing handoff');s=scene['source'];f=frame(s['position'],s['rotation'])
+    require('extended' not in s, 'use trace with field_trace for extended illumination')
     require(s['kind']=='finite'and not s['divergence_x_mrad']and not s['divergence_y_mrad']and s['wavelength_count']==1,'requires finite collimated monochromatic source')
     fields=s.get('fields',[]);waves=s.get('wavelengths_nm',[s['lambda_nm']])
     require(len(fields)<=1 and all(not any(f.get('offset_mm',[]))and not any(f.get('tilt_deg',[]))for f in fields),'coherent handoff does not combine independent fields; express a single mode using source position/rotation')

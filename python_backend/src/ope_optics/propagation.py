@@ -49,11 +49,101 @@ def _hit(ident, ray_id, source_id, lam, p, k, weight, uv, pixel, field_id):
                 u_mm=float(uv[0]),v_mm=float(uv[1]),pixel=list(pixel),field_id=field_id)
 
 
+def _enabled_special_media(model):
+    """Return sorted (medium_id, kind) pairs for enabled elements using birefringent or GRIN media."""
+    media = model.get('media', {})
+    found = {}
+    for elem in model.get('elements', []):
+        if not elem.get('enabled', True):
+            continue
+        params = elem.get('parameters', {})
+        mids = [params.get(k) for k in ('medium_id', 'medium_before_id', 'medium_after_id') if params.get(k)]
+        inter = params.get('interaction')
+        if isinstance(inter, dict):
+            mids.extend(inter.get(k) for k in ('medium_before', 'medium_after') if inter.get(k))
+        for mid in mids:
+            mdef = media.get(mid)
+            if isinstance(mdef, dict) and mdef.get('model') in ('birefringent', 'grin'):
+                found[mid] = mdef['model']
+    return sorted(found.items())
+
+
+def _enabled_soa_requirements(model):
+    """Return list of feature descriptions that require the vectorized SoA engine (no silent scalar fallback)."""
+    from .scattering_ops import has_generalized_phase
+    reqs = [f'{mid} ({kind})' for mid, kind in _enabled_special_media(model)]
+    for elem in model.get('elements', []):
+        if not elem.get('enabled', True):
+            continue
+        typ = elem.get('type')
+        params = elem.get('parameters', {})
+        if typ == 'jones':
+            reqs.append(f"{elem['id']} (jones surface)")
+        elif typ == 'grating':
+            tags = []
+            if params.get('orders') is not None:
+                tags.append('multi-order')
+            if params.get('zones') is not None:
+                tags.append('zoned')
+            if has_generalized_phase(params):
+                tags.append('generalized-phase')
+            if params.get('scattering_table') is not None:
+                tags.append('rcwa-table')
+            if tags:
+                reqs.append(f"{elem['id']} ({'/'.join(tags)} grating)")
+    return reqs
+
+
+def _detector_frames(model):
+    from .models import rotation_xyz
+    frames = {}
+    for elem in model.get('elements', []):
+        if not elem.get('enabled', True):
+            continue
+        is_det = elem['type'] == 'detector' or (
+            elem['type'] == 'interface' and elem.get('parameters', {}).get('interaction', {}).get('kind') == 'detector'
+        )
+        if is_det:
+            frames[elem['id']] = rotation_xyz(elem['rotation_deg'])
+    return frames
+
+
+def _trace_paths(model,progress,jones_uv,spatial,detail):
+    special_media = _enabled_special_media(model)
+    interfaces = all(e['type']=='interface' for e in model['elements'] if e['enabled'])
+    if model['mode']=='sequential' and interfaces and model['tracing'].get('routes'):
+        if special_media:
+            desc = ', '.join(f'{mid} ({kind})' for mid, kind in special_media)
+            raise ValueError(
+                f'Special media [{desc}] require non-sequential SoA tracing (plate/lens/prism with mode="nonsequential"); '
+                'sequential multi-route interface tracing cannot model anisotropic o/e splitting or GRIN RK4 paths'
+            )
+        result = _native_routes(model,progress,jones_uv,spatial)
+    elif model['mode']=='sequential' and interfaces and not model['tracing'].get('sequence'):
+        if special_media:
+            desc = ', '.join(f'{mid} ({kind})' for mid, kind in special_media)
+            raise ValueError(
+                f'Special media [{desc}] require non-sequential SoA tracing (plate/lens/prism with mode="nonsequential"); '
+                'sequential interface tracing cannot model anisotropic o/e splitting or GRIN RK4 paths'
+            )
+        result = _native(model,progress,jones_uv,spatial)
+    else:
+        result = _scene(model,progress,jones_uv,spatial,detail=detail)
+    return result
+
+
 def trace_model(raw, progress=None, detail='display', detector_id=None, jones_uv=None, spatial_coherence='independent', _archive_out=None):
     model = normalize(raw)
     if spatial_coherence not in ('independent', 'coherent', 'field_trace', 'auto'):
         raise ValueError('Unknown spatial_coherence; choose independent, coherent, field_trace, or auto')
     spatial = spatial_coherence in ('coherent', 'field_trace', 'auto')
+    source = model['illumination']
+    ext = source.get('extended')
+    if spatial and ext is not None:
+        if ext.get('angular') == 'rays' or ext.get('sampler', 'grid') != 'grid':
+            raise ValueError('Coherent angular-mode propagation needs a regular grid of a finite emitter. Measured ray tables do not specify coherence; stochastic samples have no regular mesh for field reconstruction.')
+        from .spatial_coherence import validate_source
+        validate_source(source)
     auto_polarized = False
     if spatial_coherence == 'coherent':
         from .spatial_coherence import reconstruct, validate_source
@@ -63,22 +153,33 @@ def trace_model(raw, progress=None, detail='display', detector_id=None, jones_uv
     elif spatial_coherence in ('field_trace', 'auto') and jones_uv is None:
         jones_uv = [[1.0, 0.0], [0.0, 0.0]]
         auto_polarized = True
-    interfaces = all(e['type']=='interface' for e in model['elements'] if e['enabled'])
-    if model['mode']=='sequential' and interfaces and model['tracing'].get('routes'):
-        result = _native_routes(model,progress,jones_uv,spatial)
-    elif model['mode']=='sequential' and interfaces and not model['tracing'].get('sequence'):
-        result = _native(model,progress,jones_uv,spatial)
-    else:
-        result = _scene(model,progress,jones_uv,spatial,detail=detail)
+    result = _trace_paths(model,progress,jones_uv,spatial,detail)
+    wave_trace = result
+    reference_source = None
+    if spatial and ext is not None and ext.get('spatial','uniform') != 'uniform':
+        from .extended_source import spatial_quadrature, spatial_intensity
+        from .launch_grid import uniform_reference_source
+        reference_source = uniform_reference_source(source)
+        xy, _ = spatial_quadrature(reference_source)
+        if np.min(spatial_intensity(source,xy)) < np.finfo(float).tiny**.5:
+            # A hard super-Gaussian may underflow at the pupil boundary. Trace
+            # reference carriers at *all* vertices, then apply the physical
+            # amplitude at reconstruction. Geometric powers remain untouched.
+            wave_trace = _trace_paths(dict(model,illumination=reference_source),progress,jones_uv,True,'hits')
+            wave_trace['budget'] = result['budget']
+            wave_trace['warnings'] = result['warnings']
+            result['warnings'].append('Wave reconstruction used a uniform reference grid for dark or underflowing source samples; physical irradiance is applied at every mesh vertex.')
+        else:
+            reference_source = None
     scope = dict(STATE_SCOPE)
     if jones_uv is not None:
         if spatial_coherence == 'coherent':
-            result['interference'] = reconstruct(model, result, detector_id, archive_out=_archive_out)
+            result['interference'] = reconstruct(model, wave_trace, detector_id, archive_out=_archive_out, jones_uv=jones_uv, reference_source=reference_source)
         elif spatial_coherence in ('field_trace', 'auto'):
             from .field_tracing import reconstruct_field_trace
-            result['interference'] = reconstruct_field_trace(model, result, detector_id, mode=spatial_coherence, archive_out=_archive_out)
+            result['interference'] = reconstruct_field_trace(model, wave_trace, detector_id, mode=spatial_coherence, archive_out=_archive_out, jones_uv=jones_uv, reference_source=reference_source)
         else:
-            result['interference'] = coherent.detector_contrasts(result['hits'])
+            result['interference'] = coherent.detector_contrasts(result['hits'], detector_frames=_detector_frames(model))
         scope.update(phase=coherent.PHASE_SCOPE,polarization=coherent.POLARIZATION_SCOPE)
         if spatial_coherence == 'coherent':
             scope['spatial_coherence'] = 'single incident plane wave per field and wavelength; detector reconstruction includes launch eikonal'
@@ -104,6 +205,18 @@ def trace_model(raw, progress=None, detail='display', detector_id=None, jones_uv
     elif detail in('summary','hits'):
         result['paths']=[]
     if detail=='summary':result['hits']=[]
+    if ext is not None:
+        from .extended_source import source_diagnostics
+        result['source_diagnostics'] = source_diagnostics(source)
+        if spatial:
+            result['state_scope']['spatial_coherence'] = 'Angular-mode mixture. Path amplitudes sum within a mode; independent angular modes sum in power.'
+        if 'power_w' in ext:
+            watts = ext['power_w']
+            for row in result['detectors']:
+                row['geometric_received_power_w'] = watts*row['weight']
+            for row in result.get('interference', []):
+                if 'coherent_total_power' in row:
+                    row['interference_received_power_w'] = watts*row['coherent_total_power']
     result['detail']=detail
     return result
 
@@ -325,8 +438,24 @@ def _native(model,progress,jones_uv,spatial=False):
 
 def _scene(model,progress,jones_uv,spatial=False,detail='display'):
     from .ns_batch import can_use_soa, trace_scene_soa
-    special_media = any(m.get('model') in ('birefringent', 'grin') for m in model.get('media', {}).values())
-    if can_use_soa(model) and (special_media or detail in ('summary', 'hits', 'display')):
+    soa_reqs = _enabled_soa_requirements(model)
+    if soa_reqs and not can_use_soa(model):
+        desc = ', '.join(soa_reqs)
+        blockers = []
+        if model.get('tracing', {}).get('sequence'):
+            blockers.append('tracing.sequence')
+        unsupported_types = sorted({
+            e['type'] for e in model.get('elements', [])
+            if e.get('enabled', True) and e['type'] in ('diffuser', 'fp', 'ideal_group')
+        })
+        if unsupported_types:
+            blockers.append('unsupported elements: ' + ', '.join(unsupported_types))
+        reason = '; '.join(blockers) or 'incompatible scene configuration'
+        raise ValueError(
+            f'Scene features [{desc}] require the vectorized SoA engine and cannot silently fall back '
+            f'to isotropic scalar tracing ({reason})'
+        )
+    if can_use_soa(model) and (soa_reqs or detail in ('summary', 'hits', 'display')):
         disp_lim = 0 if detail in ('summary', 'hits') else (int(model['tracing']['max_paths']) if detail == 'full' else LIMITS['display_paths'])
         return trace_scene_soa(
             model,

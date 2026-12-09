@@ -39,6 +39,7 @@ export function changeFieldType(model: OpticalModel, type: string): void {
     const angular = type === 'angle';
     model.illumination.kind = angular ? 'finite' : 'point';
     model.illumination.sampling = angular ? 'grid' : 'hexapolar';
+    if (!angular) delete model.illumination.extended;
     if (angular) {
         model.illumination.divergence_x_mrad = 0;
         model.illumination.divergence_y_mrad = 0;

@@ -281,6 +281,8 @@ def from_model(raw, *, wavelength_nm=None, stop_id=None, allow_extended=False):
     stop=stop_id or model['analysis'].get('stop_id')
     if not stop:raise ValueError('Set analysis.stop_id or pass --stop-id with an interior surface ID from geometry')
     source=model['illumination'];fs=fields(source)
+    if 'extended' in source:
+        raise ValueError('Sequential ZMX cannot preserve illumination.extended. Keep the original and explicitly choose a conventional source on a copy for geometry exchange.')
     if source.get('wavelengths_nm'):
         declared=source['wavelengths_nm']
         samples=list(zip(declared, source.get('wavelength_weights',[1.]*len(declared)),strict=True))

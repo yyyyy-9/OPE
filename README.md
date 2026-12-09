@@ -2,7 +2,7 @@
 
 Dual-mode (sequential & non-sequential) 3D geometric, wavefront-compensation, coherent-wavefront, and physical-optics simulation workbench with license-free Zemax (`.zmx` + `.AGF`) interchange, differentiable wavefront compensation, and headless CLI / HTTP / MCP automation.
 
-Optical Path Explorer（`v0.10.2-r2.11` · Python 光学核心 `ope-optics 0.7.6`）是一套本机运行的双模光学仿真工作台。器件、表面、共享介质库、三维全局坐标与照明定义只维护一份；顺序像质分析、矢量化非序列追迹、薄膜偏振相干干涉与跨焦散/倾斜面波动衍射共用同一底层物理模型。项目自有代码、文档与合成示例采用 GPL-3.0-or-later 许可，署名 `yyyyy-9`。
+Optical Path Explorer（`v0.10.2-r2.17` · Python 光学核心 `ope-optics 0.7.12`）是一套本机运行的双模光学仿真工作台。器件、表面、共享介质库、三维全局坐标与照明定义只维护一份；顺序像质分析、矢量化非序列追迹、薄膜偏振相干干涉与跨焦散/倾斜面波动衍射共用同一底层物理模型。项目自有代码、文档与合成示例采用 GPL-3.0-or-later 许可，署名 `yyyyy-9`。
 
 ![Optical Path Explorer 双模工作台](docs/workbench_2d.png)
 
@@ -45,7 +45,7 @@ Windows Python 3.13 环境也可直接运行 `.\python_backend\cpu_setup.cmd` �
    perf_res = execute("performance", model, {"grid_size": 33, "fft_size": 256})
    ```
 4. **原生 STDIO MCP Server（`optics-mcp.cmd`）**：
-   零外部 MCP SDK 依赖，内置工作目录读写沙箱与非破坏性默认输出，向支持 MCP 的客户端暴露 13 个光学建模、几何审计、相干收敛检查与 `.zmx` 互转工具：
+   零外部 MCP SDK 依赖，内置工作目录读写沙箱与非破坏性默认输出，向支持 MCP 的客户端暴露 14 个光学建模、几何审计、相干收敛检查与 `.zmx` 互转工具：
    ```powershell
    .\optics-mcp.cmd --workdir ./workspace
    ```
@@ -59,6 +59,13 @@ Windows Python 3.13 环境也可直接运行 `.\python_backend\cpu_setup.cmd` �
 | **顺序像质与可微波前补偿** | 多视场/多波长点列、光扇、畸变、场曲/像散、精确出瞳参考球与规范平面光阑 OPD、几何特征函数 OTF 与标量瞳面自相关衍射 MTF、离焦 MTF；基于 PyTorch `float64` L-BFGS 与隐函数微分的内部 Zernike 相位板（`actuator="phase"`）及自由曲面面形（`actuator="zernike_sag"`）多视场波前优化 |
 | **跨焦散与任意倾斜面波动衍射** | 显式复场传播（ASM、带限角谱 BLAS、Fresnel、Fraunhofer、半解析二次导引相位剥离 `sa_asm`、任意三维倾角平面角谱重排 `asr`）；统一场追迹（`--coherence field_trace`）自动统计中继焦点拓扑 Maslov/Gouy 相移并在焦散区、硬边孔径与最高 `90°` 倾斜靶面间切换半解析 Collins/Talanov、三维矢量 ASR 及高 NA Debye/Richards-Wolf 矢量衍射 |
 | **Zemax `.zmx` / `.AGF` 互转** | 纯 Python 免许可 `--engine text` 与可选本机 ZOS-API `--engine native`；支持 `COORDBRK`、内联 `SCBD`、坐标返回、求解拾取、`MCE` 多组态独立拆解与 `HIDE`/`IGNR` 忽略面剥离、`DIAM=0` 全视场光线包络孔径求解、多组态腔体非序列合并、默认 `COATING.DAT` 膜名核验、`--strict` 镀膜损失门禁与 `NOTE 0` 压缩有损溯源内嵌 |
+
+## 光源、偏振与复场分析
+
+- 有限扩展光源支持空间强度、角分布、功率与联合光线数据，顺序和非序列追迹共用源定义。参数见[扩展光源说明](docs/EXTENDED_SOURCE_GUIDE.md)。
+- 支持 Stokes、偏振度、虚拟检偏器、通用 Jones 元件、分区与多级次光栅，以及外部复 Jones 散射表。
+- 分区边界由共享边界网格处理；发射格元、特征发现与多角模试探共用批量 SoA 入口。曲边和强畸变情形仍需检查采样收敛。
+- NPZ 重放保留独立角模关系。`route_overlap` 支持 `field_index="all"`，同一模内相干合成，独立模之间按强度与 Stokes 汇总。
 
 ## 波前补偿
 
@@ -91,25 +98,9 @@ MCP 波前补偿工具统一为 `ope_compensate_wavefront`；使用旧名 `ope_c
 - [基础几何与功能器件约定](MODEL.md) · [标量复场传播](WAVE_OPTICS.md) · [几何瞳面单向交接](RAY_WAVE_HANDOFF.md)
 - [US6317448B1 波长监控教学示例](PATENT_EXAMPLE.md) · [参考文献与材料系数](REFERENCES.md) · [Agent 技能手册](skills/ope-optics/SKILL.md)
 
-## 开发与测试
+## 开发
 
-随包示例与单元测试全部基于项目自有的合成光学处方与解析基准，解压或克隆后可直接独立运行：
-
-```powershell
-# 1. 解析解与跨语言协议摘要自检（仅需 NumPy / SciPy）
-python -m ope_optics selfcheck --references --app-root .
-
-# 2. 12 题纯仿真 CLI 标准工作流基准验证
-python -m ope_optics.agent_eval oracle
-
-# 3. 全量合成回归测试套件
-python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-python -m unittest discover -s python_backend/tests -p "test_*.py" -v
-```
-
-前端状态回归可通过 `npm ci` 后执行 `npm run test:frontend` 运行。
-
-前端源码位于 `frontend/`，物理模型结构由 `python_backend/src/ope_optics/model_contract.json` 唯一定义；在安装 Node 20.19+ 开发依赖后可通过 `npm run typecheck` 与 `npm run build` 重新检查和构建 `dist/`。
+前端源码位于 `frontend/`，物理模型由 `python_backend/src/ope_optics/model_contract.json` 定义。安装 Node 开发依赖后，可通过 `npm run typecheck` 与 `npm run build` 检查和重新构建界面。
 
 ## 许可
 

@@ -328,11 +328,36 @@ export function extendedBindings(element: PhysicalElement, row: SurfaceRow, mode
         const side = element.type === 'lens' ? opticsSide(row) : '', suffix = side ? '_' + side : '';
         return [...response, ...wedge, bind('conic', 'K', ['parameters', 'conic' + side]), ...[4, 6, 8, 10].map(n => bind('a' + n, `A${n} / mm^${1 - n}`, ['parameters', 'a' + n + suffix]))];
     }
-    const excluded = new Set(['width_mm', 'height_mm', 'diameter_mm', 'material', 'index', 'medium_id', 'medium_before_id', 'medium_after_id', 'grating_mode', ...phaseKeys, ...(element.type === 'grating' ? [p.grating_mode === 'transmission' ? 'reflectance' : 'transmittance', ...(p.coherent_grating ? [] : ['te_efficiency', 'tm_efficiency', 'te_phase_rad', 'tm_phase_rad'])] : [])]);
+    if (element.type === 'jones') {
+        const jChoices: Record<string, string> = {
+            bypass: '透射旁路',
+            polarizer: '理想线偏振片',
+            waveplate: '理想波片',
+            rotator: '旋光器',
+            absorb: '吸收遮挡',
+            custom: '自定义 2×2 Jones',
+        };
+        const jKind = String(p.kind || 'bypass');
+        const rows: PropertyBinding[] = [
+            bind('shape', '孔径形状', ['parameters', 'shape'], 'select', { rectangle: '矩形', circle: '圆形' }),
+            bind('kind', 'Jones 算子类型', ['parameters', 'kind'], 'select', jChoices),
+        ];
+        if (jKind === 'polarizer')
+            rows.push(bind('axis_deg', '透光轴角 / °', ['parameters', 'axis_deg']));
+        if (jKind === 'waveplate')
+            rows.push(bind('fast_axis_deg', '快轴角 / °', ['parameters', 'fast_axis_deg']), bind('retardance_waves', '相位延迟 / λ', ['parameters', 'retardance_waves']));
+        if (jKind === 'rotator')
+            rows.push(bind('angle_deg', '旋光角 / °', ['parameters', 'angle_deg']));
+        if (jKind !== 'absorb')
+            rows.push(bind('transmittance', labelOf('transmittance'), ['parameters', 'transmittance']), bind('phase_rad', '附加相位 / rad', ['parameters', 'phase_rad']));
+        return rows;
+    }
+    const excluded = new Set(['width_mm', 'height_mm', 'diameter_mm', 'material', 'index', 'medium_id', 'medium_before_id', 'medium_after_id', 'grating_mode', ...phaseKeys, ...(element.type === 'grating' ? [p.grating_mode === 'transmission' ? 'reflectance' : 'transmittance', ...(p.coherent_grating ? [] : ['te_efficiency', 'tm_efficiency', 'te_phase_rad', 'tm_phase_rad', 'phase_origin_rad'])] : [])]);
     const extra = element.type === 'grating' && p.grating_mode === 'transmission' && model ? opticalBindings(element, row, model).filter(b => b.key === 'medium_before_id') : [];
+    const customLabels: Record<string, string> = { phase_origin_rad: '刻线相位原点 / rad' };
     return [...response, ...extra, ...Object.entries(p).filter(([key, value]) => !excluded.has(key) && ['number', 'boolean', 'string'].includes(typeof value)).map(([key, value]) => {
             const choices = (physicalContract.enums as Record<string, Record<string, string>>)[key];
-            return bind(key, (physicalContract.labels as Record<string, string>)[key] || key, ['parameters', key], choices ? 'select' : typeof value === 'boolean' ? 'boolean' : typeof value === 'number' ? 'number' : 'text', choices);
+            return bind(key, customLabels[key] || (physicalContract.labels as Record<string, string>)[key] || key, ['parameters', key], choices ? 'select' : typeof value === 'boolean' ? 'boolean' : typeof value === 'number' ? 'number' : 'text', choices);
         })];
 }
 export function addAsphereTerm(model: OpticalModel, row: SurfaceRow): void {

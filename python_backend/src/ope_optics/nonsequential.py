@@ -42,6 +42,9 @@ def _source_rays_base(model,**override):
 
 def source_rays(model,**override):
     source={**model['scene']['source'],**override}
+    if 'extended' in source:
+        from .extended_launch import launch_records
+        return launch_records(source)
     if not any(k in source for k in ('fields','wavelengths_nm'))and source.get('sampling')!='hexapolar':return _source_rays_base(model,**override)
     from .illumination import fields,spectral_samples
     from .models import rotation_xyz

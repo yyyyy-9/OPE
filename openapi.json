@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OPE unified Python local API",
-    "version": "0.10.2-r2.11",
+    "version": "0.10.2-r2.17",
     "description": "Loopback only. Common Python dispatcher; legacy /api/v1/sequential/ prefix is an alias."
   },
   "paths": {

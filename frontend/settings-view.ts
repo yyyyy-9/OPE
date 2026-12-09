@@ -3,6 +3,7 @@ import { node, button, select, scalarInput, field, section, format } from './ui-
 import { physicalContract, labelOf, nameOfType, object, vector, elementFor, type OpticalModel, type Selection, type SurfaceRow, type JsonValue, type ModelDescription } from './physical-model.js';
 import { geometryKind, surfaceTypeLabel, isReflectionGrating, type PropertyBinding } from './property-bindings.js';
 import { fieldType, fieldAngles, setFieldAngle, changeFieldType, fieldLabel } from './field-labels.js';
+import { renderExtendedSource } from './extended-source.js';
 import { checkWavelength, nextWavelength, spectralDomain } from './material-spectrum.js';
 export interface SettingsActions {
     edit: (label: string, action: (model: OpticalModel) => void) => void;
@@ -84,15 +85,16 @@ export class SettingsView {
                 }
             }
             if (s.kind !== 'point' || s.sampling !== 'hexapolar')
-                for (const key of ['width_mm', 'height_mm', 'samples_x', 'samples_y'])
+                for (const key of (s.extended && object(s.extended).angular === 'rays' ? ['width_mm', 'height_mm'] : ['width_mm', 'height_mm', 'samples_x', 'samples_y']))
                     input.body.append(addSource(key));
+            renderExtendedSource(input.body,model,edit);
             const advanced = this.section('source-advanced', '高级释放条件', false);
             for (const key of ['position', 'rotation']) {
                 const wrap = node('div', 'vector-fields');
                 vector(s[key]).forEach((v, i) => wrap.append(field(['X', 'Y', 'Z'][i], scalarInput(v, 'number', value => edit('光源坐标', m => (m.illumination[key] as JsonValue[])[i] = value)))));
                 advanced.body.append(node('small', 'muted', labelOf(key)), wrap);
             }
-            if (s.kind !== 'point')
+            if (s.kind !== 'point' && !s.extended)
                 for (const key of ['divergence_x_mrad', 'divergence_y_mrad'])
                     advanced.body.append(addSource(key));
             input.body.append(advanced.details);
@@ -101,14 +103,14 @@ export class SettingsView {
             const types = select(kind, physicalContract.enums.field_type, value => {
                 if (value === kind)
                     return;
-                if (!window.confirm('切换视场类型会重置全部视场的坐标与倾角，并将光源改为' + (value === 'angle' ? '准直光束。' : '有限距离物点。') + '此操作可撤销。是否继续？')) {
+                if (!window.confirm('切换视场类型会重置全部视场的坐标与倾角，并将光源改为' + (value === 'angle' ? '准直光束。' : (s.extended ? '有限距离物点，同时移除扩展光源分布。' : '有限距离物点。')) + '此操作可撤销。是否继续？')) {
                     types.value = kind;
                     return;
                 }
                 edit('切换视场类型', m => changeFieldType(m, value));
             });
             types.dataset.fieldType = '';
-            fields.body.append(field('视场定义', types), node('p', 'note', kind === 'angle' ? '视场角定义准直光束的传播方向；光源截面与取样在下方设置。' : '物高为全局 X/Y 坐标，光线从有限距离物点释放。'));
+            fields.body.append(field('视场定义', types), node('p', 'note', kind === 'angle' ? '视场角定义主传播方向。光源截面与方向分布在下方设置。' : '物高为全局 X/Y 坐标，光线从有限距离物点释放。'));
             const fvalues = (s.fields || []) as JsonValue[];
             fvalues.forEach((value, index) => {
                 const f = object(value), card = node('div', 'field-card');

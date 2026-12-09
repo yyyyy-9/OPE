@@ -672,6 +672,8 @@ def compile_ope_to_nsc_spec(
     model = normalize_model(import_model(copy.deepcopy(model_raw)))
     ambient_id = model['environment']['medium_id']
     ill = model['illumination']
+    if 'extended' in ill:
+        raise ValueError('NSC export cannot preserve illumination.extended. Choose a conventional source on a copy before geometry export.')
     tracing = model['tracing']
 
     # Wavelengths

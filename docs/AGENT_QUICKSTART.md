@@ -2,6 +2,8 @@
 
 这份指南面向第一次使用 OPE 的使用者和 Agent。完整解压后，仅依靠本包即可了解输入结构、搭建光路、运行计算、读取结果和调用已支持的 Zemax 转换。普通计算与纯 Python `.zmx + .AGF` 直接互转（`--engine text` 或默认 `--engine auto` 回退）均**不需要**打开工作台或安装 Zemax 许可证；仅原生 ZOS-API 逐光线对照（`compare` 或 `--engine native`）需要本机 Windows OpticStudio 与有效 ZOS-API 许可。
 
+扩展光源请先运行 `optics.cmd schema source`。实测角度或联合光线 CSV、强度图、角宽定义、功率归一和相干模规则见[扩展光源使用说明](EXTENDED_SOURCE_GUIDE.md)。
+
 ## 读取计算和交换结果
 
 `ope_inspect_system` 和 CLI 的 `inspect` 在 `verification_tiers` 与 `quality` 中返回几何状态、能量闭合、采样收敛、路径截断和镀膜交换状态。

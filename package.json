@@ -1,6 +1,6 @@
 {
   "name": "optical-path-explorer",
-  "version": "0.10.2-r2.11",
+  "version": "0.10.2-r2.17",
   "description": "Unified TypeScript workbench with a shared CPU Python optical core",
   "main": "python-client.cjs",
   "bin": {

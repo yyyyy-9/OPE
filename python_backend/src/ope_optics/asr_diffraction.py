@@ -133,8 +133,16 @@ def _rearrange_and_project(fu: np.ndarray, fv: np.ndarray, weights_list: list[np
         fv_k = fv[keep]
         w_k = comp_w[keep]
         amp_k = amp[keep]
-        fu_eff, idx_u = _bin_1d_frequencies(fu_k, amp_k, bins_u)
-        fv_eff, idx_v = _bin_1d_frequencies(fv_k, amp_k, bins_v)
+        # Guarantee sub-Nyquist phase accuracy across the full detector span so coarse bin merging
+        # never aliases off-center spots or violates Parseval passivity.
+        u_reach = max(float(np.max(np.abs(u_row))), 0.5 * float(np.ptp(u_row)), 1e-9)
+        v_reach = max(float(np.max(np.abs(v_col))), 0.5 * float(np.ptp(v_col)), 1e-9)
+        nyq_u = int(math.ceil(3.0 * float(np.ptp(fu_k)) * u_reach)) if fu_k.size > 1 else 1
+        nyq_v = int(math.ceil(3.0 * float(np.ptp(fv_k)) * v_reach)) if fv_k.size > 1 else 1
+        eff_bins_u = min(max(int(bins_u), nyq_u), 4096)
+        eff_bins_v = min(max(int(bins_v), nyq_v), 4096)
+        fu_eff, idx_u = _bin_1d_frequencies(fu_k, amp_k, eff_bins_u)
+        fv_eff, idx_v = _bin_1d_frequencies(fv_k, amp_k, eff_bins_v)
         nb_v = fv_eff.size
         nb_u = fu_eff.size
         flat_idx = idx_v * nb_u + idx_u
@@ -182,7 +190,15 @@ def _choose_spectral_grid(U_components: list[np.ndarray], dx_mm: float, dy_mm: f
 
     n_fx = int(min(max(nx, math.ceil(oversample / (dx_mm * df_x))), max_freq_samples))
     n_fy = int(min(max(ny, math.ceil(oversample / (dy_mm * df_y))), max_freq_samples))
-    return n_fx, n_fy, d_s, Q
+    # Prevent spatial wrap-around when n_fx/n_fy hits max_freq_samples on small-beam / wide-detector geometries
+    # by matching frequency spacing to the detector span while keeping the active beam bandwidth intact.
+    dfx_raw = 1.0 / (n_fx * dx_mm)
+    dfy_raw = 1.0 / (n_fy * dy_mm)
+    dfx_safe = 1.0 / max(2.2 * span_xs, nx * dx_mm)
+    dfy_safe = 1.0 / max(2.2 * span_ys, ny * dy_mm)
+    dfx = min(dfx_raw, max(dfx_safe, 2.2 * f_act / max(n_fx, 1))) if dfx_raw > dfx_safe else dfx_raw
+    dfy = min(dfy_raw, max(dfy_safe, 2.2 * f_act / max(n_fy, 1))) if dfy_raw > dfy_safe else dfy_raw
+    return n_fx, n_fy, dfx, dfy, d_s, Q
 
 
 def _source_spectrum_mtp(U: np.ndarray, x_mm: np.ndarray, y_mm: np.ndarray, dx_mm: float, dy_mm: float,
@@ -256,11 +272,9 @@ def propagate_scalar_asr(
             warnings=[],
         )
 
-    n_fx, n_fy, d_s, Q = _choose_spectral_grid([U0], dx_mm, dy_mm, lam_mm, sf, tf, u_mm, v_mm, max_freq_samples=max_freq_samples)
-    fx = (np.arange(n_fx, dtype=float) - (n_fx // 2)) / (n_fx * dx_mm)
-    fy = (np.arange(n_fy, dtype=float) - (n_fy // 2)) / (n_fy * dy_mm)
-    dfx = 1.0 / (n_fx * dx_mm)
-    dfy = 1.0 / (n_fy * dy_mm)
+    n_fx, n_fy, dfx, dfy, d_s, Q = _choose_spectral_grid([U0], dx_mm, dy_mm, lam_mm, sf, tf, u_mm, v_mm, max_freq_samples=max_freq_samples)
+    fx = (np.arange(n_fx, dtype=float) - (n_fx // 2)) * dfx
+    fy = (np.arange(n_fy, dtype=float) - (n_fy // 2)) * dfy
 
     A0 = _source_spectrum_mtp(U0, x_mm, y_mm, dx_mm, dy_mm, fx, fy)
     fxx, fyy = np.meshgrid(fx, fy)
@@ -354,11 +368,9 @@ def propagate_vector_asr(
     x_mm, y_mm = grid_axes(nx, ny, dx_mm, dy_mm, centering=centering)
     u_mm, v_mm = grid_axes(lu, lv, du, dv, centering=centering)
 
-    n_fx, n_fy, d_s, Q = _choose_spectral_grid([Eu0, Ev0], dx_mm, dy_mm, lam_mm, sf, tf, u_mm, v_mm, max_freq_samples=max_freq_samples)
-    fx = (np.arange(n_fx, dtype=float) - (n_fx // 2)) / (n_fx * dx_mm)
-    fy = (np.arange(n_fy, dtype=float) - (n_fy // 2)) / (n_fy * dy_mm)
-    dfx = 1.0 / (n_fx * dx_mm)
-    dfy = 1.0 / (n_fy * dy_mm)
+    n_fx, n_fy, dfx, dfy, d_s, Q = _choose_spectral_grid([Eu0, Ev0], dx_mm, dy_mm, lam_mm, sf, tf, u_mm, v_mm, max_freq_samples=max_freq_samples)
+    fx = (np.arange(n_fx, dtype=float) - (n_fx // 2)) * dfx
+    fy = (np.arange(n_fy, dtype=float) - (n_fy // 2)) * dfy
 
     Au = _source_spectrum_mtp(Eu0, x_mm, y_mm, dx_mm, dy_mm, fx, fy)
     Av = _source_spectrum_mtp(Ev0, x_mm, y_mm, dx_mm, dy_mm, fx, fy)

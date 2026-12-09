@@ -7,6 +7,8 @@ description: System-level physical and geometric optical simulation, license-fre
 
 Use this skill whenever the user wants to build, import (`.zmx`), modify, simulate, optimize, or **visually inspect results** of an optical system in `Optical_Path_Explorer`.
 
+For extended illumination read [the source guide](../../docs/EXTENDED_SOURCE_GUIDE.md). Use `schema source` or MCP `ope_source` to inspect angular moments and import weighted CSV samples. Use independent tracing for measured joint rays. Keep the original when exporting a geometry copy to Zemax.
+
 ## 1. Fastest One-Shot System Simulation & Visual Inspection
 
 Do **not** manually chain 5 CLI steps or write throwaway `matplotlib` scripts when inspecting a system. Run `inspect` directly on any `.ope.json` or `.zmx` file:

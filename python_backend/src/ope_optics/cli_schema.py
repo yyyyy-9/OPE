@@ -171,6 +171,7 @@ _COMMAND_EXAMPLES: dict[str, list[str]] = {
     'examples': ['optics.cmd examples --format model', 'optics.cmd examples keplerian_expander --format model --out model.ope.json --force'],
     'validate': ['optics.cmd validate model.ope.json --out normalized.ope.json --force'],
     'patch': ['optics.cmd patch model.ope.json --set /elements/@L1/parameters/thickness_mm=3.5 --out m2.ope.json --force'],
+    'source': ['optics.cmd source model.ope.json --config source-options.json --model-out beam.ope.json', 'optics.cmd source beam.ope.json --csv angles.csv --model-out measured.ope.json'],
     'add-element': [
         'optics.cmd add-element model.ope.json --type lens --id L1 --focal-mm 60 --material N-BK7 --coating ideal_ar --after M1 --spacing-mm 40 --out m2.ope.json --force',
         'optics.cmd add-element m2.ope.json --type detector --id MON --inline --direction-filter backward --after L1 --spacing-mm 20 --out m3.ope.json --force',
@@ -354,11 +355,11 @@ def compact_stdout_summary(operation: str, result: Any) -> dict[str, Any]:
         return out
     if operation == 'trace':
         dets = [
-            {k: d[k] for k in ('id', 'count', 'weight', 'centroid_mm', 'rms_radius_mm') if k in d}
+            {k: d[k] for k in ('id', 'count', 'weight', 'geometric_received_power_w', 'centroid_mm', 'rms_radius_mm') if k in d}
             for d in result.get('detectors', [])
         ]
         intf = [
-            {k: r[k] for k in ('detector_id', 'wavelength_nm', 'coherent_total_power', 'incoherent_total_power', 'fringe_visibility', 'truncation_audit') if k in r}
+            {k: r[k] for k in ('detector_id', 'wavelength_nm', 'coherent_total_power', 'interference_received_power_w', 'incoherent_total_power', 'fringe_visibility', 'truncation_audit') if k in r}
             for r in result.get('interference', [])
         ]
         out = dict(
@@ -369,6 +370,8 @@ def compact_stdout_summary(operation: str, result: Any) -> dict[str, Any]:
             detectors=dets,
             warnings=result.get('warnings', []),
         )
+        if 'source_diagnostics' in result:
+            out['source_diagnostics'] = result['source_diagnostics']
         if intf:
             out['interference_summary'] = intf
         return out

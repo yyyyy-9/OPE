@@ -6,7 +6,7 @@ from . import __version__
 
 
 _API_COMMANDS = (
-    'schema', 'guide', 'capabilities', 'examples', 'validate', 'patch',
+    'schema', 'guide', 'capabilities', 'examples', 'validate', 'patch', 'source',
     'add-element', 'auto-focus', 'convergence', 'interferometry', 'audit',
     'geometry', 'trace', 'inspect', 'render', 'postprocess', 'scan', 'wave',
     'export', 'performance', 'analyze', 'compensate',
@@ -95,7 +95,7 @@ def main(argv=None):
             from .arrays import Arrays
             doc = json.loads(Path(args.scene).read_text(encoding='utf-8-sig')); system = from_ope(doc)
             scene = doc.get('scene', doc); source = scene['source']
-            if source.get('kind') != 'finite' or any(source['rotation']) or source.get('divergence_x_mrad', 0) or source.get('divergence_y_mrad', 0):
+            if 'extended' in source or source.get('kind') != 'finite' or any(source['rotation']) or source.get('divergence_x_mrad', 0) or source.get('divergence_y_mrad', 0):
                 raise ValueError('CLI sampler requires an aligned finite collimated source; API accepts explicit rays')
             if not np.isfinite(args.pupil_radius_mm) or args.pupil_radius_mm <= 0:
                 raise ValueError('positive pupil radius required')

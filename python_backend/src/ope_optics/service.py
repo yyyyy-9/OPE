@@ -223,7 +223,7 @@ class Jobs:
         self.thread.join(timeout=15)
 
 
-LEGACY={'openapi.json','index.html','compat.js','execution-protocol.js','python_backend/src/ope_optics/execution.schema.json','color-map.js','README.md','MODEL.md','PATENT_EXAMPLE.md','REFERENCES.md','THIRD_PARTY_NOTICES.md','WAVE_OPTICS.md','RAY_WAVE_HANDOFF.md','API.md','LICENSE','COPYRIGHT','LICENSING.md','RIGHTS.json','python_backend/LICENSE','python_backend/COPYRIGHT','python_backend/RIGHTS.json','python_backend/THIRD_PARTY_NOTICES.md','python_backend/README.md','python_backend/MODEL.md','docs/PRINCIPLES.md','docs/AGENT_QUICKSTART.md','docs/ARCHITECTURE.md','docs/OPTICS_DATA_CONTRACT.md','docs/EXECUTION_CONTRACT.md','vendor/three-r161.js','vendor/controls-r161.js','vendor/THREE-LICENSE.txt','vendor/VITE-LICENSE.md','docs/us6317448b1_fig10.png','docs/workbench_2d.png','docs/workbench_3d.png'}
+LEGACY={'openapi.json','index.html','compat.js','execution-protocol.js','python_backend/src/ope_optics/execution.schema.json','color-map.js','README.md','MODEL.md','PATENT_EXAMPLE.md','REFERENCES.md','THIRD_PARTY_NOTICES.md','WAVE_OPTICS.md','RAY_WAVE_HANDOFF.md','API.md','LICENSE','COPYRIGHT','LICENSING.md','RIGHTS.json','python_backend/LICENSE','python_backend/COPYRIGHT','python_backend/RIGHTS.json','python_backend/THIRD_PARTY_NOTICES.md','python_backend/README.md','python_backend/MODEL.md','docs/PRINCIPLES.md','docs/AGENT_QUICKSTART.md','docs/ARCHITECTURE.md','docs/OPTICS_DATA_CONTRACT.md','docs/EXECUTION_CONTRACT.md','docs/EXTENDED_SOURCE_GUIDE.md','docs/EXTENDED_SOURCES.md','vendor/three-r161.js','vendor/controls-r161.js','vendor/THREE-LICENSE.txt','vendor/VITE-LICENSE.md','docs/us6317448b1_fig10.png','docs/workbench_2d.png','docs/workbench_3d.png'}
 
 
 def _discover_sequential_examples(root):
@@ -338,7 +338,8 @@ def create_server(root,port=8765,**job_options):
                     return self.success(space_examples())
                 if route.startswith(prefix+'examples/nonsequential/')and self.command=='GET':
                     from .api import examples as space_examples
-                    try:return self.success(space_examples(route[len(prefix+'examples/nonsequential/'):]))
+                    ident=route[len(prefix+'examples/nonsequential/'):]
+                    try:return self.success(space_examples(ident,fmt='scene'))
                     except ValueError as exc:raise ServiceError('NOT_FOUND',str(exc),404)from exc
                 if route==prefix+'examples' and self.command=='GET':return self.success(available_examples)
                 if route.startswith(prefix+'examples/') and self.command=='GET':

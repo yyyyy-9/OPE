@@ -122,6 +122,7 @@ export interface OpticalHit {
     field_unavailable_reason?: string;
 }
 export interface DetectorStatistics {
+    geometric_received_power_w?: number;
     id: string;
     name: string;
     count: number;
@@ -150,11 +151,13 @@ export interface OpticalTrace {
     model: OpticalModel;
     mode: Mode;
     paths: OpticalPath[];
+    source_diagnostics?: {angular: string; angle_sample_count: number; angular_mean_mrad: number[]; angular_sigma_mrad: number[]; angular_truncated_fraction?: number; power_w?: number | null};
     interference?: Array<{
         detector_id: string;
         wavelength_nm: number;
         coherent_total_power: number;
         incoherent_total_power: number;
+        interference_received_power_w?: number;
         illuminated_pixels: number;
         fringe_visibility: number | null;
         spatial_coherence?: 'independent' | 'coherent' | 'field_trace' | 'auto';

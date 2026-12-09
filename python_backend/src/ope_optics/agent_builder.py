@@ -115,6 +115,9 @@ def _probe_chief_ray(model: dict, *, after_id: str | None = None, branch: str = 
     probe = copy.deepcopy(base)
     # Single-ray chief probe
     lam0 = float((probe['illumination'].get('wavelengths_nm') or [probe['illumination'].get('lambda_nm', 550.0)])[0])
+    # Layout probes follow the nominal field axis, independent of source quadrature.
+    if probe['illumination'].pop('extended', None) is not None:
+        probe['illumination'].update(divergence_x_mrad=0., divergence_y_mrad=0.)
     probe['illumination'].update(
         sampling='grid',
         samples_x=1,
@@ -398,6 +401,22 @@ def add_element(
     tm_efficiency: float | None = None,
     te_phase_rad: float = 0.0,
     tm_phase_rad: float = 0.0,
+    orders: list | None = None,
+    vls_coeffs: list[float] | None = None,
+    phase_poly: list | dict | None = None,
+    phase_origin_rad: float | None = None,
+    scattering_table: dict | None = None,
+    zones: list[dict] | None = None,
+    jones_kind: str = 'bypass',
+    axis_deg: float = 0.0,
+    fast_axis_deg: float = 0.0,
+    retardance_waves: float = 0.0,
+    retardance_rad: float | None = None,
+    waveplate_type: str | None = None,
+    angle_deg: float = 0.0,
+    phase_rad: float = 0.0,
+    jones_matrix: list | None = None,
+    reciprocal: bool | None = None,
     opening_mm: float | None = None,
     pixels_x: int = 81,
     pixels_y: int = 81,
@@ -422,7 +441,7 @@ def add_element(
         m.setdefault('media', {'ambient': dict(name='Air n=1', model='constant', index=1.0)})
         m.setdefault('analysis', {})
     kind = str(elem_type).strip().lower()
-    supported = ('lens', 'cylindrical_lens', 'mirror', 'plate', 'birefringent_plate', 'splitter', 'stop', 'grating', 'detector')
+    supported = ('lens', 'cylindrical_lens', 'mirror', 'plate', 'birefringent_plate', 'splitter', 'stop', 'grating', 'jones', 'detector')
     if kind not in supported:
         raise ValueError(f'Unsupported elem_type {elem_type!r}; choose from {supported}')
 
@@ -451,7 +470,7 @@ def add_element(
 
     # Auto-assign unique element ID
     existing_ids = {e['id'] for e in m['elements']}
-    prefix_map = dict(lens='L', cylindrical_lens='CYL', mirror='M', plate='P', birefringent_plate='BP', splitter='BS', stop='STOP', grating='G', detector='CCD')
+    prefix_map = dict(lens='L', cylindrical_lens='CYL', mirror='M', plate='P', birefringent_plate='BP', splitter='BS', stop='STOP', grating='G', jones='J', detector='CCD')
     if elem_id:
         if elem_id in existing_ids:
             raise ValueError(f'Element id {elem_id!r} already exists in model')
@@ -549,6 +568,8 @@ def add_element(
         params.update(shape='circle', width_mm=outer, height_mm=outer, opening_mm=op_mm)
     elif kind == 'grating':
         params = copy.deepcopy(DEFAULTS['grating'])
+        for legacy_k in ('material_before', 'material_after', 'index_before', 'index_after'):
+            params.pop(legacy_k, None)
         eff_r = radius_mm if radius_mm is not None else radius1_mm
         params.update(
             width_mm=w_mm, height_mm=h_mm,
@@ -562,11 +583,50 @@ def add_element(
             coherent_grating=bool(coherent_grating),
             te_phase_rad=float(te_phase_rad),
             tm_phase_rad=float(tm_phase_rad),
+            medium_before_id=m.get('environment', {}).get('medium_id', 'ambient'),
+            medium_after_id=m.get('environment', {}).get('medium_id', 'ambient'),
         )
         if te_efficiency is not None:
             params['te_efficiency'] = float(te_efficiency)
         if tm_efficiency is not None:
             params['tm_efficiency'] = float(tm_efficiency)
+        if orders is not None:
+            params['orders'] = copy.deepcopy(orders)
+        if vls_coeffs is not None:
+            params['vls_coeffs'] = [float(c) for c in vls_coeffs]
+        if phase_poly is not None:
+            params['phase_poly'] = copy.deepcopy(phase_poly)
+        if phase_origin_rad is not None:
+            params['phase_origin_rad'] = float(phase_origin_rad)
+        if scattering_table is not None:
+            params['scattering_table'] = copy.deepcopy(scattering_table)
+        if zones is not None:
+            params['zones'] = copy.deepcopy(zones)
+    elif kind == 'jones':
+        params = copy.deepcopy(DEFAULTS['jones'])
+        params.update(
+            shape='rectangle',
+            width_mm=w_mm,
+            height_mm=h_mm,
+            diameter_mm=max(w_mm, h_mm),
+            kind=str(jones_kind),
+            axis_deg=float(axis_deg),
+            fast_axis_deg=float(fast_axis_deg),
+            retardance_waves=float(retardance_waves),
+            angle_deg=float(angle_deg),
+            transmittance=float(1.0 if transmittance is None else transmittance),
+            phase_rad=float(phase_rad),
+        )
+        if retardance_rad is not None:
+            params['retardance_rad'] = float(retardance_rad)
+        if waveplate_type is not None:
+            params['waveplate_type'] = str(waveplate_type)
+        if jones_matrix is not None:
+            params['jones'] = copy.deepcopy(jones_matrix)
+        if reciprocal is not None:
+            params['reciprocal'] = bool(reciprocal)
+        if zones is not None:
+            params['zones'] = copy.deepcopy(zones)
     elif kind == 'detector':
         params = copy.deepcopy(DEFAULTS['detector'])
         dir_f = str(direction_filter or 'both').strip().lower()
@@ -601,7 +661,7 @@ def add_element(
 
     if real_type == 'detector' and (not m.get('analysis', {}).get('detector_id') or not inline):
         m.setdefault('analysis', {})['detector_id'] = eid
-    if m.get('mode') == 'sequential' and real_type in ('lens', 'plate', 'mirror', 'splitter', 'stop', 'grating', 'detector'):
+    if m.get('mode') == 'sequential' and real_type in ('lens', 'plate', 'mirror', 'splitter', 'stop', 'grating', 'jones', 'detector'):
         # Solid components run in physical nonsequential mode seamlessly
         m['mode'] = 'nonsequential'
 

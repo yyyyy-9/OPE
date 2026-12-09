@@ -11,6 +11,16 @@ from .arrays import Arrays
 from .illumination import fields
 from .interactions import reflect
 from .models import rotation_xyz
+from .polarization import (
+    POLARIZATION_CONVENTION,
+    compute_beam_overlap,
+    stokes_from_field,
+    stokes_to_ellipse,
+    summarize_hits_polarization,
+    summarize_stokes,
+    virtual_analyzer,
+    virtual_circular_analyzer,
+)
 
 
 PHASE_SCOPE = 'complex, power-normalized ray amplitude; phase referenced to each source sample at release'
@@ -106,19 +116,24 @@ def transport(field, incident, outgoing):
     return np.where(1. + cos_angle > 1e-12, regular, flipped)
 
 
-def grating(field, incident, outgoing, normal, groove, displacement_mm, *,
-            order, grooves_mm, te_efficiency, tm_efficiency, te_phase_rad, tm_phase_rad, mode='reflection'):
-    """Planar grating Jones response in the groove TE/TM basis plus groove spatial phase."""
+def grating(field, incident, outgoing, normal, groove, displacement_mm=None, *,
+            order=1, grooves_mm=0.0, te_efficiency=1.0, tm_efficiency=1.0,
+            te_phase_rad=0.0, tm_phase_rad=0.0, mode='reflection',
+            jones_sp=None, spatial_cycles=None, spatial_phase_rad=None):
+    """Unified grating Jones response in the local groove TE/TM basis plus groove spatial phase.
+
+    Supports flat, curved, VLS, and generalized-phase gratings, plus shared (2, 2) or
+    per-ray (..., 2, 2) complex scattering Jones matrices in the (s/TE, p/TM) basis.
+    """
     incident = np.asarray(incident, dtype=float)
     outgoing = np.asarray(outgoing, dtype=float)
     normal = np.asarray(normal, dtype=float)
     groove = np.asarray(groove, dtype=float)
-    displacement_mm = np.asarray(displacement_mm, dtype=float)
 
     v = groove - np.sum(groove * normal, axis=-1, keepdims=True) * normal
-    v /= np.linalg.norm(v, axis=-1, keepdims=True)
+    v /= np.maximum(1e-15, np.linalg.norm(v, axis=-1, keepdims=True))
     u = np.cross(v, normal)
-    u /= np.linalg.norm(u, axis=-1, keepdims=True)
+    u /= np.maximum(1e-15, np.linalg.norm(u, axis=-1, keepdims=True))
 
     def transverse_s(ray_k):
         proj = v - np.sum(v * ray_k, axis=-1, keepdims=True) * ray_k
@@ -128,7 +143,7 @@ def grating(field, incident, outgoing, normal, groove, displacement_mm, *,
         axis = np.eye(3)[np.argmin(np.abs(ray_k), axis=-1)]
         fallback = np.where(fallback_norm > 1e-12, fallback, np.cross(ray_k, axis))
         chosen = np.where(norm > 1e-12, proj, fallback)
-        return chosen / np.linalg.norm(chosen, axis=-1, keepdims=True)
+        return chosen / np.maximum(1e-15, np.linalg.norm(chosen, axis=-1, keepdims=True))
 
     s_in = transverse_s(incident)
     p_in = np.cross(incident, s_in)
@@ -137,13 +152,31 @@ def grating(field, incident, outgoing, normal, groove, displacement_mm, *,
 
     e_s = np.sum(field * s_in, axis=-1, keepdims=True)
     e_p = np.sum(field * p_in, axis=-1, keepdims=True)
-    c_s = coefficient(te_efficiency, te_phase_rad)
-    c_p = coefficient(tm_efficiency, tm_phase_rad)
+    if jones_sp is not None:
+        j = np.asarray(jones_sp, dtype=np.complex128)
+        j00 = j[..., 0, 0][..., None] if j.ndim > 2 else j[0, 0]
+        j01 = j[..., 0, 1][..., None] if j.ndim > 2 else j[0, 1]
+        j10 = j[..., 1, 0][..., None] if j.ndim > 2 else j[1, 0]
+        j11 = j[..., 1, 1][..., None] if j.ndim > 2 else j[1, 1]
+        out_s = j00 * e_s + j01 * e_p
+        out_p = j10 * e_s + j11 * e_p
+    else:
+        c_s = coefficient(te_efficiency, te_phase_rad)
+        c_p = coefficient(tm_efficiency, tm_phase_rad)
+        out_s = c_s * e_s
+        out_p = c_p * e_p
 
-    disp_u = np.sum(displacement_mm * u, axis=-1)
-    cycles = np.remainder(order * grooves_mm * disp_u, 1.)
-    spatial = np.exp(2j * np.pi * cycles)[..., None]
-    return spatial * (c_s * e_s * s_out + c_p * e_p * p_out)
+    if spatial_cycles is not None:
+        cycles = np.remainder(np.asarray(spatial_cycles, dtype=float), 1.)
+        spatial = np.exp(2j * np.pi * cycles)[..., None]
+    elif spatial_phase_rad is not None:
+        spatial = np.exp(1j * np.asarray(spatial_phase_rad, dtype=float))[..., None]
+    else:
+        displacement_mm = np.asarray(displacement_mm, dtype=float)
+        disp_u = np.sum(displacement_mm * u, axis=-1)
+        cycles = np.remainder(order * grooves_mm * disp_u, 1.)
+        spatial = np.exp(2j * np.pi * cycles)[..., None]
+    return spatial * (out_s * s_out + out_p * p_out)
 
 
 def coefficient(power_fraction, phase_rad):
@@ -188,11 +221,16 @@ def _pixel_contrast(hits):
                 coherence_scope='sum vector fields within each launch and pixel; sum independent launch powers')
 
 
-def detector_contrasts(hits):
+def detector_contrasts(hits, detector_frames=None):
     groups = {}
     for hit in hits:
         if hit.get('field') is not None:
             key = (hit['detector_id'],float(hit['wavelength_nm']))
             groups.setdefault(key,[]).append(hit)
-    return [dict(detector_id=detector,wavelength_nm=wave,**_pixel_contrast(items))
-            for (detector,wave),items in sorted(groups.items())]
+    frames = detector_frames or {}
+    out = []
+    for (detector, wave), items in sorted(groups.items()):
+        row = dict(detector_id=detector, wavelength_nm=wave, **_pixel_contrast(items))
+        row['polarization'] = summarize_hits_polarization(items, detector_frame=frames.get(detector))
+        out.append(row)
+    return out
